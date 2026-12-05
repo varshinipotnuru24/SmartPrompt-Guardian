@@ -1,3 +1,5 @@
+"""Generate mitigation recommendations for assessed task risks."""
+
 from core.schemas import TaskAnalysis
 
 

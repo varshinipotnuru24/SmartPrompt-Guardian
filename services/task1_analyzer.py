@@ -1,18 +1,22 @@
+"""Analyze e-commerce automation tasks and build validated reports."""
+
+from langchain_core.exceptions import OutputParserException
 from langchain_core.prompts import ChatPromptTemplate
+from pydantic import ValidationError
 
 from core.llm import get_llm
 from core.prompts import SYSTEM_PROMPT, TASK1_PROMPT
 from core.schemas import CriticalityAssessment, Task1LLMReport, Task1Report
+from security.input_validator import encode_untrusted_input
 from services.criticality_detector import (
     detect_criticality,
     validate_analyzer_input,
 )
+from services.hitl_assessment import calculate_hitl_assessment
 from services.phase3_assessment import (
     calculate_readiness_assessment,
     calculate_risk_assessment,
 )
-from services.hitl_assessment import calculate_hitl_assessment
-from security.input_validator import encode_untrusted_input
 
 
 def analyze_task1(task_description: str) -> Task1Report:
@@ -24,24 +28,34 @@ def analyze_task1(task_description: str) -> Task1Report:
             domain_hint="E-commerce automation",
         )
         assessment = CriticalityAssessment.model_validate(detected_assessment)
-    except Exception as exc:
+    except (RuntimeError, ValidationError) as exc:
         raise RuntimeError(
             "Criticality detection could not be completed. Please try again."
         ) from exc
 
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", SYSTEM_PROMPT),
-        ("human", TASK1_PROMPT),
-    ])
-
-    llm = get_llm().with_structured_output(Task1LLMReport)
-    chain = prompt | llm
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", SYSTEM_PROMPT),
+            ("human", TASK1_PROMPT),
+        ]
+    )
 
     try:
-        raw_report = chain.invoke({
-            "task_description": encode_untrusted_input(cleaned_description),
-            "detected_criticality": assessment.detected_criticality,
-        })
+        llm = get_llm().with_structured_output(
+            Task1LLMReport,
+            method="json_schema",
+        )
+        chain = prompt | llm
+        raw_report = chain.invoke(
+            {
+                "task_description": encode_untrusted_input(cleaned_description),
+                "detected_criticality": assessment.detected_criticality,
+            }
+        )
+    except (OutputParserException, ValidationError) as exc:
+        raise RuntimeError(
+            "The analysis report could not be validated. Please try again."
+        ) from exc
     except Exception as exc:
         raise RuntimeError(
             "The analysis report could not be generated. Please try again."
@@ -49,7 +63,7 @@ def analyze_task1(task_description: str) -> Task1Report:
 
     try:
         report = Task1LLMReport.model_validate(raw_report)
-    except Exception as exc:
+    except ValidationError as exc:
         raise RuntimeError(
             "The analysis report could not be validated. Please try again."
         ) from exc
@@ -82,7 +96,7 @@ def analyze_task1(task_description: str) -> Task1Report:
                 "automation_suitability_recommendation": deterministic_decision,
             }
         )
-    except Exception as exc:
+    except (ValidationError, ValueError) as exc:
         raise RuntimeError(
             "Risk and automation readiness assessment could not be completed."
         ) from exc
@@ -138,16 +152,21 @@ def analyze_task1(task_description: str) -> Task1Report:
             "human-controlled, with AI limited to advisory analysis."
         )
 
-    return Task1Report.model_validate(
-        {
-            **report.model_dump(),
-            "automation_feasibility": automation_feasibility,
-            "automation_decision": deterministic_decision,
-            "human_oversight": human_oversight,
-            "final_conclusion": final_conclusion,
-            "criticality_assessment": assessment,
-            "risk_assessment": risk_assessment,
-            "readiness_assessment": readiness_assessment,
-            "hitl_assessment": hitl_assessment,
-        }
-    )
+    try:
+        return Task1Report.model_validate(
+            {
+                **report.model_dump(),
+                "automation_feasibility": automation_feasibility,
+                "automation_decision": deterministic_decision,
+                "human_oversight": human_oversight,
+                "final_conclusion": final_conclusion,
+                "criticality_assessment": assessment,
+                "risk_assessment": risk_assessment,
+                "readiness_assessment": readiness_assessment,
+                "hitl_assessment": hitl_assessment,
+            }
+        )
+    except ValidationError as exc:
+        raise RuntimeError(
+            "The analysis report could not be validated. Please try again."
+        ) from exc

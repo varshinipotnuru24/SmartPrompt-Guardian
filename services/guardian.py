@@ -1,16 +1,17 @@
-from services.classifier import classify_task
-from services.risk_analyzer import analyze_risks
-from services.automation_engine import determine_automation_mode
-from services.mitigation_engine import generate_mitigation_plan
+"""Coordinate the legacy Guardian workflow with centralized error handling."""
+
+import logging
 
 from security.input_validator import validate_task_input
 from security.safety_guard import apply_safety_guard
-
+from services.automation_engine import determine_automation_mode
+from services.classifier import classify_task
+from services.mitigation_engine import generate_mitigation_plan
+from services.risk_analyzer import analyze_risks
 from utils.error_handler import handle_error
 from utils.logger import setup_logger
 
-
-logger = setup_logger()
+logger: logging.Logger = setup_logger()
 
 
 def run_guardian(task_description: str) -> dict[str, object]:
@@ -29,18 +30,17 @@ def run_guardian(task_description: str) -> dict[str, object]:
         analysis = classify_task(task_description)
 
         # Step 3: Apply independent safety checks
-        safety_result = apply_safety_guard(
-            task_description,
-            analysis
-        )
+        safety_result = apply_safety_guard(task_description, analysis)
 
         # Step 4: Enforce safety overrides
         if safety_result["effective_criticality"] == "HIGH":
-            analysis = analysis.model_copy(update={
-                "criticality": "HIGH",
-                "human_oversight_required": True,
-                "oversight_reason": safety_result["safety_message"],
-            })
+            analysis = analysis.model_copy(
+                update={
+                    "criticality": "HIGH",
+                    "human_oversight_required": True,
+                    "oversight_reason": safety_result["safety_message"],
+                }
+            )
 
         # Step 5: Analyse risks
         risk_result = analyze_risks(analysis)
@@ -51,10 +51,7 @@ def run_guardian(task_description: str) -> dict[str, object]:
         # Step 7: Generate mitigation plan
         mitigation_result = generate_mitigation_plan(analysis)
 
-        logger.info(
-            "Task analysis completed. Criticality: %s",
-            analysis.criticality
-        )
+        logger.info("Task analysis completed. Criticality: %s", analysis.criticality)
 
         return {
             "success": True,
@@ -66,5 +63,5 @@ def run_guardian(task_description: str) -> dict[str, object]:
             "mitigation_plan": mitigation_result,
         }
 
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - sanitize workflow errors.
         return handle_error(error, "Guardian Workflow")

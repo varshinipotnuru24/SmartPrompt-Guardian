@@ -1,5 +1,7 @@
+"""Calculate deterministic risk scores and automation readiness."""
+
 import re
-from typing import Iterable
+from collections.abc import Iterable
 
 from core.schemas import (
     AutomationReadinessAssessment,
@@ -88,7 +90,6 @@ def _logistics_privacy_is_relevant(text: str) -> bool:
 
 def _get_risk_explanation(
     category: str,
-    level: str,
     task_description: str,
     medical_task: bool,
 ) -> str:
@@ -103,106 +104,108 @@ def _get_risk_explanation(
             "credentials, or manipulation of clinical records could expose "
             "sensitive information and compromise the integrity of "
             "AI-generated clinical recommendations."
-            if medical_task else (
-            "Unauthorized modification of routing data or access to route "
-            "management systems could allow compromised credentials or "
-            "malicious actors to alter delivery assignments and destination "
-            "information."
-            if logistics_task else
-            "Unauthorized access, compromised credentials, malicious "
-            "activity, or manipulation of system data could affect the "
-            "confidentiality and integrity of the automated workflow."
+            if medical_task
+            else (
+                "Unauthorized modification of routing data or access to route "
+                "management systems could allow compromised credentials or "
+                "malicious actors to alter delivery assignments and destination "
+                "information."
+                if logistics_task
+                else "Unauthorized access, compromised credentials, malicious "
+                "activity, or manipulation of system data could affect the "
+                "confidentiality and integrity of the automated workflow."
             )
         ),
-
         "Privacy Risk": (
             "The system processes sensitive patient information, including "
             "medical histories, symptoms, diagnoses, and medication records. "
             "Unauthorized disclosure or excessive collection of this "
             "information could seriously violate patient privacy."
-            if medical_task else (
-            "The described logistics task does not establish that customer "
-            "addresses, driver locations, or other personal delivery data "
-            "are processed; therefore privacy impact should remain limited "
-            "unless such data is introduced. If they are used, exposure of "
-            "customer addresses or driver and delivery information could "
-            "enable tracking or misuse."
-            if logistics_task and not logistics_privacy_relevant else
-            "The task establishes or describes processing of customer addresses, "
-            "delivery details, or driver/location information. Exposure could "
-            "reveal routes and identities and enable tracking or misuse."
-            if logistics_task else
-            "The task may involve personal, confidential, or sensitive "
-            "information. Unauthorized disclosure, excessive collection, "
-            "or improper retention could expose individuals or organizations "
-            "to privacy violations."
+            if medical_task
+            else (
+                "The described logistics task does not establish that customer "
+                "addresses, driver locations, or other personal delivery data "
+                "are processed; therefore privacy impact should remain limited "
+                "unless such data is introduced. If they are used, exposure of "
+                "customer addresses or driver and delivery information could "
+                "enable tracking or misuse."
+                if logistics_task and not logistics_privacy_relevant
+                else "The task establishes or describes processing of "
+                "customer addresses, "
+                "delivery details, or driver/location information. Exposure could "
+                "reveal routes and identities and enable tracking or misuse."
+                if logistics_task
+                else "The task may involve personal, confidential, or sensitive "
+                "information. Unauthorized disclosure, excessive collection, "
+                "or improper retention could expose individuals or organizations "
+                "to privacy violations."
             )
         ),
-
         "Operational Risk": (
             "Software failures, incorrect clinical data processing, "
             "integration problems, or system downtime could disrupt hospital "
             "workflows and delay access to important patient information."
-            if medical_task else (
-            "Incorrect routes, traffic or weather data changes, failed "
-            "navigation integrations, system outages, or poor recovery "
-            "procedures could cause missed deliveries and operational "
-            "disruption."
-            if logistics_task else
-            "Software failures, incorrect processing, integration problems, "
-            "or system downtime could interrupt the intended workflow, "
-            "delay operations, and require manual recovery."
+            if medical_task
+            else (
+                "Incorrect routes, traffic or weather data changes, failed "
+                "navigation integrations, system outages, or poor recovery "
+                "procedures could cause missed deliveries and operational "
+                "disruption."
+                if logistics_task
+                else "Software failures, incorrect processing, integration problems, "
+                "or system downtime could interrupt the intended workflow, "
+                "delay operations, and require manual recovery."
             )
         ),
-
         "Financial Risk": (
             "Incorrect clinical recommendations or medication calculations "
             "could result in additional treatment costs, malpractice claims, "
             "regulatory penalties, and financial liability for the healthcare "
             "institution."
-            if medical_task else (
-            "Inefficient routes can increase fuel use, labor and operating "
-            "costs, cause delivery delays, trigger penalties or rework, and "
-            "create financial losses."
-            if logistics_task else
-            "Incorrect automated decisions, unauthorized transactions, "
-            "operational failures, or unexpected recovery costs could cause "
-            "financial losses and additional organizational expenses."
+            if medical_task
+            else (
+                "Inefficient routes can increase fuel use, labor and operating "
+                "costs, cause delivery delays, trigger penalties or rework, and "
+                "create financial losses."
+                if logistics_task
+                else "Incorrect automated decisions, unauthorized transactions, "
+                "operational failures, or unexpected recovery costs could cause "
+                "financial losses and additional organizational expenses."
             )
         ),
-
         "Ethical Risk": (
             "Biased training data or unequal model performance across "
             "different patient populations could produce unfair clinical "
             "recommendations, reduce trust, and contribute to disparities "
             "in healthcare outcomes."
-            if medical_task else (
-            "Route allocation that consistently disadvantages some drivers "
-            "or creates unreasonable schedules may be unfair and can obscure "
-            "accountability for consequential assignment decisions."
-            if logistics_task else
-            "Biased data, unfair automated decisions, insufficient "
-            "transparency, or unclear accountability could negatively "
-            "affect individuals and undermine trust in the system."
+            if medical_task
+            else (
+                "Route allocation that consistently disadvantages some drivers "
+                "or creates unreasonable schedules may be unfair and can obscure "
+                "accountability for consequential assignment decisions."
+                if logistics_task
+                else "Biased data, unfair automated decisions, insufficient "
+                "transparency, or unclear accountability could negatively "
+                "affect individuals and undermine trust in the system."
             )
         ),
-
         "Safety Risk": (
             "Incorrect symptom analysis, inaccurate diagnostic suggestions, "
             "or inappropriate medication dosage recommendations could cause "
             "adverse drug events, severe patient injury, or loss of life. "
             "All consequential clinical decisions require qualified "
             "healthcare professional review and approval."
-            if medical_task else (
-            "Unsafe routes, dangerous road conditions, severe weather, "
-            "vehicle or integration failures, and driver fatigue can create "
-            "operational safety hazards when route systems ignore or fail "
-            "to respect safety constraints."
-            if logistics_task else
-            "Incorrect automated outputs or failure to identify dangerous "
-            "conditions could cause harm. Appropriate validation, safeguards, "
-            "and human intervention are necessary before consequential "
-            "actions are taken."
+            if medical_task
+            else (
+                "Unsafe routes, dangerous road conditions, severe weather, "
+                "vehicle or integration failures, and driver fatigue can create "
+                "operational safety hazards when route systems ignore or fail "
+                "to respect safety constraints."
+                if logistics_task
+                else "Incorrect automated outputs or failure to identify dangerous "
+                "conditions could cause harm. Appropriate validation, safeguards, "
+                "and human intervention are necessary before consequential "
+                "actions are taken."
             )
         ),
     }
@@ -224,7 +227,6 @@ def _get_risk_mitigation(
     """Return category-specific mitigation recommendations."""
 
     if medical_task:
-
         medical_mitigations = {
             "Security Risk": (
                 "Enforce role-based access controls, multi-factor "
@@ -232,7 +234,6 @@ def _get_risk_mitigation(
                 "audit logging, vulnerability testing, and monitoring of "
                 "unauthorized access to hospital systems."
             ),
-
             "Privacy Risk": (
                 "Collect only necessary patient information, apply "
                 "role-based access, encrypt patient records during storage "
@@ -242,28 +243,24 @@ def _get_risk_mitigation(
                 "the DPDP Act, 2023, where applicable, and HIPAA where "
                 "applicable."
             ),
-
             "Operational Risk": (
                 "Use staged deployment, validate integrations with hospital "
                 "systems, maintain secure backups, implement downtime and "
                 "recovery procedures, monitor system performance, and "
                 "provide manual fallback workflows."
             ),
-
             "Financial Risk": (
                 "Establish institutional approval procedures for "
                 "consequential financial actions, maintain transaction "
                 "records, conduct regular audits, and assess potential "
                 "malpractice, regulatory, and recovery costs."
             ),
-
             "Ethical Risk": (
                 "Evaluate model performance across diverse patient "
                 "populations, conduct regular bias audits, document model "
                 "limitations, provide transparent explanations, and "
                 "preserve professional accountability for clinical decisions."
             ),
-
             "Safety Risk": (
                 "Keep qualified healthcare professionals in control of "
                 "all consequential clinical decisions. Require independent "
@@ -279,88 +276,70 @@ def _get_risk_mitigation(
 
     general_mitigations = {
         "Security Risk": (
-            (
-                "Protect route-management APIs and routing data with strong "
-                "authentication, multi-factor access, least-privilege controls, "
-                "change approval, signed configuration updates, audit logs, "
-                "and monitoring for unauthorized route modifications."
-                if logistics_task else
-                "Apply input validation, strong authentication, least-privilege "
-                "access, secure secrets handling, regular security testing, "
-                "and continuous security monitoring."
-            )
+            "Protect route-management APIs and routing data with strong "
+            "authentication, multi-factor access, least-privilege controls, "
+            "change approval, signed configuration updates, audit logs, "
+            "and monitoring for unauthorized route modifications."
+            if logistics_task
+            else "Apply input validation, strong authentication, least-privilege "
+            "access, secure secrets handling, regular security testing, "
+            "and continuous security monitoring."
         ),
-
         "Privacy Risk": (
-            (
-                "Only collect customer addresses, delivery details, and "
-                "driver-location data when explicitly required; minimize and "
-                "tokenize them, restrict access, encrypt data in transit and "
-                "at rest, and apply retention and deletion controls."
-                if logistics_task and _logistics_privacy_is_relevant(task_description)
-                else
-                (
-                    "The scenario does not establish that sensitive personal "
-                    "data is processed. Do not add unnecessary data collection; "
-                    "still use minimal routing fields and standard access, "
-                    "encryption, retention, and deletion controls."
-                    if logistics_task else
-                    "Minimize personal data collection, restrict access to "
-                    "authorized users, encrypt sensitive information, apply "
-                    "retention limits, and establish secure deletion procedures."
-                )
+            "Only collect customer addresses, delivery details, and "
+            "driver-location data when explicitly required; minimize and "
+            "tokenize them, restrict access, encrypt data in transit and "
+            "at rest, and apply retention and deletion controls."
+            if logistics_task and _logistics_privacy_is_relevant(task_description)
+            else (
+                "The scenario does not establish that sensitive personal "
+                "data is processed. Do not add unnecessary data collection; "
+                "still use minimal routing fields and standard access, "
+                "encryption, retention, and deletion controls."
+                if logistics_task
+                else "Minimize personal data collection, restrict access to "
+                "authorized users, encrypt sensitive information, apply "
+                "retention limits, and establish secure deletion procedures."
             )
         ),
-
         "Operational Risk": (
-            (
-                "Validate routes and traffic feeds, test integrations, monitor "
-                "outages and route completion, maintain a manual dispatch "
-                "fallback, retain recoverable route history, and escalate "
-                "exceptions and major disruptions to operations staff."
-                if logistics_task else
-                "Use staged deployment, system monitoring, backup procedures, "
-                "recovery mechanisms, audit logs, and clear human escalation paths."
-            )
+            "Validate routes and traffic feeds, test integrations, monitor "
+            "outages and route completion, maintain a manual dispatch "
+            "fallback, retain recoverable route history, and escalate "
+            "exceptions and major disruptions to operations staff."
+            if logistics_task
+            else "Use staged deployment, system monitoring, backup procedures, "
+            "recovery mechanisms, audit logs, and clear human escalation paths."
         ),
-
         "Financial Risk": (
-            (
-                "Compare routes against fuel, labor, mileage, delay, and "
-                "operating-cost thresholds; require approval for costly or "
-                "consequential changes; reconcile outcomes; and maintain "
-                "cancellation and recovery procedures."
-                if logistics_task else
-                "Establish financial limits, require approval for consequential "
-                "transactions, maintain audit records, and regularly reconcile "
-                "financial outcomes."
-            )
+            "Compare routes against fuel, labor, mileage, delay, and "
+            "operating-cost thresholds; require approval for costly or "
+            "consequential changes; reconcile outcomes; and maintain "
+            "cancellation and recovery procedures."
+            if logistics_task
+            else "Establish financial limits, require approval for consequential "
+            "transactions, maintain audit records, and regularly reconcile "
+            "financial outcomes."
         ),
-
         "Ethical Risk": (
-            (
-                "Audit route assignment for unfair workload or schedule bias, "
-                "set fatigue and operating-hour limits, document assignment "
-                "rules, preserve accountable dispatch decisions, and provide "
-                "a review or appeal process."
-                if logistics_task else
-                "Test for biased outcomes, preserve accountability, document "
-                "system limitations, provide transparent explanations, and "
-                "establish appropriate appeal procedures."
-            )
+            "Audit route assignment for unfair workload or schedule bias, "
+            "set fatigue and operating-hour limits, document assignment "
+            "rules, preserve accountable dispatch decisions, and provide "
+            "a review or appeal process."
+            if logistics_task
+            else "Test for biased outcomes, preserve accountability, document "
+            "system limitations, provide transparent explanations, and "
+            "establish appropriate appeal procedures."
         ),
-
         "Safety Risk": (
-            (
-                "Validate roads, traffic, weather, vehicle restrictions, and "
-                "driver-fatigue constraints before dispatch; block unsafe "
-                "routes; monitor conditions; and require human review for "
-                "exceptional routes or major disruptions."
-                if logistics_task else
-                "Conduct safety validation, establish preventive controls, "
-                "monitor automated outputs, provide human intervention "
-                "mechanisms, and prohibit unsafe consequential actions."
-            )
+            "Validate roads, traffic, weather, vehicle restrictions, and "
+            "driver-fatigue constraints before dispatch; block unsafe "
+            "routes; monitor conditions; and require human review for "
+            "exceptional routes or major disruptions."
+            if logistics_task
+            else "Conduct safety validation, establish preventive controls, "
+            "monitor automated outputs, provide human intervention "
+            "mechanisms, and prohibit unsafe consequential actions."
         ),
     }
 
@@ -417,7 +396,6 @@ def calculate_risk_assessment(
     category_assessments: list[RiskCategoryAssessment] = []
 
     for category, pattern in category_specs:
-
         relevant = _contains(evidence, [pattern])
         score = base
 
@@ -431,26 +409,16 @@ def calculate_risk_assessment(
             score = 8 if relevant else 6
 
         if category == "Safety Risk":
-
-            if (
-                dimensions.potential_harm.level == "HIGH"
-                or detected == "HIGH"
-            ):
+            if dimensions.potential_harm.level == "HIGH" or detected == "HIGH":
                 score = max(score, 8)
 
             elif dimensions.potential_harm.level == "MEDIUM":
                 score = max(score, 5)
 
-        if (
-            category == "Privacy Risk"
-            and dimensions.privacy_impact.level == "HIGH"
-        ):
+        if category == "Privacy Risk" and dimensions.privacy_impact.level == "HIGH":
             score = max(score, 8)
 
-        if (
-            category == "Financial Risk"
-            and dimensions.financial_impact.level == "HIGH"
-        ):
+        if category == "Financial Risk" and dimensions.financial_impact.level == "HIGH":
             score = max(score, 8)
 
         if category == "Operational Risk" and (
@@ -464,7 +432,6 @@ def calculate_risk_assessment(
 
         explanation = _get_risk_explanation(
             category=category,
-            level=level,
             task_description=task_description,
             medical_task=medical_task,
         )
@@ -485,9 +452,7 @@ def calculate_risk_assessment(
             )
         )
 
-    max_score = max(
-        item.score for item in category_assessments
-    )
+    max_score = max(item.score for item in category_assessments)
 
     overall = max_score
 
@@ -510,10 +475,7 @@ def calculate_readiness_assessment(
 
     detected = criticality.detected_criticality
 
-    category_scores = {
-        item.category: item.score
-        for item in risk_assessment.categories
-    }
+    category_scores = {item.category: item.score for item in risk_assessment.categories}
 
     safety_score = category_scores["Safety Risk"]
     privacy_score = category_scores["Privacy Risk"]
@@ -571,21 +533,11 @@ def calculate_readiness_assessment(
     )
 
     contributions = ReadinessWeightedContributions(
-        technical_feasibility=round(
-            factors.technical_feasibility * 0.20, 2
-        ),
-        risk_management=round(
-            factors.risk_management * 0.25, 2
-        ),
-        reliability=round(
-            factors.reliability * 0.20, 2
-        ),
-        human_supervision=round(
-            factors.human_supervision * 0.20, 2
-        ),
-        privacy_and_security=round(
-            factors.privacy_and_security * 0.15, 2
-        ),
+        technical_feasibility=round(factors.technical_feasibility * 0.20, 2),
+        risk_management=round(factors.risk_management * 0.25, 2),
+        reliability=round(factors.reliability * 0.20, 2),
+        human_supervision=round(factors.human_supervision * 0.20, 2),
+        privacy_and_security=round(factors.privacy_and_security * 0.15, 2),
     )
 
     raw_score = (
@@ -596,7 +548,7 @@ def calculate_readiness_assessment(
         + factors.privacy_and_security * 0.15
     )
 
-    final_score = int(round(raw_score))
+    final_score = round(raw_score)
 
     safety_restricted = (
         detected == "HIGH"
@@ -605,7 +557,6 @@ def calculate_readiness_assessment(
     )
 
     if safety_restricted:
-
         final_score = min(final_score, 40)
 
         restriction_reason = (

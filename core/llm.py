@@ -1,14 +1,14 @@
+"""Configure and cache the Gemini client used for structured analyses."""
 
 from functools import lru_cache
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from config import (
-    GOOGLE_API_KEY,
     GEMINI_MODEL,
+    GOOGLE_API_KEY,
     MAX_RETRIES,
 )
-
 
 REQUEST_TIMEOUT = 60
 
@@ -34,7 +34,7 @@ def get_llm() -> ChatGoogleGenerativeAI:
 
     return ChatGoogleGenerativeAI(
         model=GEMINI_MODEL,
-        google_api_key=GOOGLE_API_KEY,
-        max_retries=MAX_RETRIES,
-        timeout=REQUEST_TIMEOUT,
+        api_key=GOOGLE_API_KEY,
+        retries=MAX_RETRIES,
+        request_timeout=REQUEST_TIMEOUT,
     )

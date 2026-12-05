@@ -19,20 +19,24 @@ from core.schemas import (
     Task3Report,
     TechnologyComparisonPoint,
 )
-from utils.error_handler import get_safe_error_message
-from utils.report_renderer import (
-    escape_markdown,
-    generate_pdf_bytes_safe,
-    validate_task_description,
-)
+from services.hitl_assessment import calculate_hitl_assessment
 from services.phase3_assessment import (
     calculate_readiness_assessment,
     calculate_risk_assessment,
 )
-from services.hitl_assessment import calculate_hitl_assessment
+from utils.error_handler import get_safe_error_message
+from utils.report_renderer import (
+    _render_comparison_table,
+    _render_pdf_download,
+    escape_markdown,
+    generate_pdf_bytes_safe,
+    render_hitl_assessment,
+    render_medical_safety_policy,
+    render_risk_and_readiness_assessments,
+    validate_task_description,
+)
 
-
-APP_PATH = str(Path(__file__).resolve().parent.parent / "app.py")
+APP_PATH: str = str(Path(__file__).resolve().parent.parent / "app.py")
 
 
 def _sample_criticality_assessment(
@@ -239,7 +243,7 @@ def _sample_task3_report(criticality: str = "MEDIUM") -> Task3Report:
     )
 
 
-def test_validate_task_description():
+def test_validate_task_description() -> None:
     with pytest.raises(ValueError):
         validate_task_description("")
 
@@ -259,16 +263,23 @@ def test_validate_task_description():
     assert cleaned == "Automate order tracking and refunds."
 
 
-def test_escape_markdown_escapes_dollar_signs():
-    assert escape_markdown("Refunds over $500 up to $1,000") == r"Refunds over \$500 up to \$1,000"
+def test_escape_markdown_escapes_dollar_signs() -> None:
+    assert (
+        escape_markdown("Refunds over $500 up to $1,000")
+        == r"Refunds over \$500 up to \$1,000"
+    )
 
 
-def test_error_handler_masks_sensitive_details():
-    msg_503 = get_safe_error_message(RuntimeError("503 Service Unavailable AIzaSyFakeKey123"), "Task 1")
+def test_error_handler_masks_sensitive_details() -> None:
+    msg_503 = get_safe_error_message(
+        RuntimeError("503 Service Unavailable AIzaSyFakeKey123"), "Task 1"
+    )
     assert msg_503 == "Gemini is temporarily unavailable. Please wait and try again."
     assert "AIzaSy" not in msg_503
 
-    msg_quota = get_safe_error_message(RuntimeError("429 RESOURCE_EXHAUSTED quota"), "Task 2")
+    msg_quota = get_safe_error_message(
+        RuntimeError("429 RESOURCE_EXHAUSTED quota"), "Task 2"
+    )
     assert "quota" in msg_quota.lower()
 
     msg_net = get_safe_error_message(TimeoutError("timed out"), "Task 3")
@@ -293,9 +304,13 @@ def _extract_pdf_text(pdf_bytes: bytes) -> str:
     for match in re.finditer(rb"stream\r?\n(.*?)endstream", pdf_bytes, re.DOTALL):
         raw_stream = match.group(1).strip()
         try:
-            decoded = base64.a85decode(raw_stream, adobe=True) if raw_stream.endswith(b"~>") else raw_stream
+            decoded = (
+                base64.a85decode(raw_stream, adobe=True)
+                if raw_stream.endswith(b"~>")
+                else raw_stream
+            )
             chunks.append(zlib.decompress(decoded).decode("latin-1", errors="ignore"))
-        except Exception:
+        except Exception:  # noqa: BLE001 - retain undecodable PDF stream content.
             chunks.append(raw_stream.decode("latin-1", errors="ignore"))
     return "\n".join(chunks)
 
@@ -306,14 +321,18 @@ def _extract_pdf_page_texts(pdf_bytes: bytes) -> list[str]:
     for match in re.finditer(rb"stream\r?\n(.*?)endstream", pdf_bytes, re.DOTALL):
         raw_stream = match.group(1).strip()
         try:
-            decoded = base64.a85decode(raw_stream, adobe=True) if raw_stream.endswith(b"~>") else raw_stream
+            decoded = (
+                base64.a85decode(raw_stream, adobe=True)
+                if raw_stream.endswith(b"~>")
+                else raw_stream
+            )
             pages.append(zlib.decompress(decoded).decode("latin-1", errors="ignore"))
-        except Exception:
+        except Exception:  # noqa: BLE001 - retain undecodable PDF stream content.
             pages.append(raw_stream.decode("latin-1", errors="ignore"))
     return pages
 
 
-def test_task1_disadvantages_schema_validation():
+def test_task1_disadvantages_schema_validation() -> None:
     valid_report = _sample_task1_report()
     assert len(valid_report.disadvantages) == 5
 
@@ -331,7 +350,7 @@ def test_task1_disadvantages_schema_validation():
         )
 
 
-def test_all_task_pdfs_include_hitl_information():
+def test_all_task_pdfs_include_hitl_information() -> None:
     cases = (
         (
             "Task 1 - E-commerce Automation Analysis",
@@ -393,15 +412,15 @@ def test_all_task_pdfs_include_hitl_information():
             assert expected in pdf_text
 
 
-def test_task3_widget_uses_one_session_state_value_path():
+def test_task3_widget_uses_one_session_state_value_path() -> None:
     app_source = Path(app_module.__file__).read_text(encoding="utf-8")
-    text_area_start = app_source.index('scenario_description = st.text_area(')
-    text_area_block = app_source[text_area_start:text_area_start + 700]
-    assert 'value=' not in text_area_block
+    text_area_start = app_source.index("scenario_description = st.text_area(")
+    text_area_block = app_source[text_area_start : text_area_start + 700]
+    assert "value=" not in text_area_block
     assert 'key="task3_scenario_input"' in text_area_block
 
 
-def test_task1_pdf_includes_disadvantages():
+def test_task1_pdf_includes_disadvantages() -> None:
     report = _sample_task1_report()
     pdf_bytes, err = generate_pdf_bytes_safe(
         "Task 1 - E-commerce Automation Analysis",
@@ -420,7 +439,7 @@ def test_task1_pdf_includes_disadvantages():
     assert pdf_stream_text.index("Disadvantages") < pdf_stream_text.index("Risks")
 
 
-def test_all_task_pdfs_include_criticality_assessment():
+def test_all_task_pdfs_include_criticality_assessment() -> None:
     for title, report in [
         ("Task 1 - E-commerce Automation Analysis", _sample_task1_report()),
         ("Task 2 - Medical Automation Analysis", _sample_task2_report()),
@@ -437,7 +456,7 @@ def test_all_task_pdfs_include_criticality_assessment():
         assert "Human Supervision" in pdf_text
 
 
-def test_pdf_generation_for_all_tasks():
+def test_pdf_generation_for_all_tasks() -> None:
     for title, report in [
         ("Task 1 - E-commerce Automation Analysis", _sample_task1_report()),
         ("Task 2 - Medical Automation Analysis", _sample_task2_report()),
@@ -450,7 +469,7 @@ def test_pdf_generation_for_all_tasks():
         assert len(pdf_bytes) > 1000
 
 
-def test_individual_risk_sections_are_not_orphaned_in_all_task_pdfs():
+def test_individual_risk_sections_are_not_orphaned_in_all_task_pdfs() -> None:
     for title, report, description, risks in (
         (
             "Task 1 - E-commerce Automation Analysis",
@@ -506,7 +525,7 @@ def test_individual_risk_sections_are_not_orphaned_in_all_task_pdfs():
             )
 
 
-def test_task2_and_task3_pdfs_render_risk_tables_and_readiness_details():
+def test_task2_and_task3_pdfs_render_risk_tables_and_readiness_details() -> None:
     for task_name, report, description, risks in (
         (
             "Task 1",
@@ -569,20 +588,180 @@ def test_task2_and_task3_pdfs_render_risk_tables_and_readiness_details():
             assert expected.lower() in pdf_text.lower()
         if task_name == "Task 2":
             assert "Do not automate consequential clinical decisions" in pdf_text
-            assert "Autonomous Clinical Decisions" not in pdf_text or "PROHIBITED" in pdf_text
+            assert (
+                "Autonomous Clinical Decisions" not in pdf_text
+                or "PROHIBITED" in pdf_text
+            )
         elif task_name == "Task 3":
             assert "Technology Maturity" in pdf_text
             assert "Final Recommendation" in pdf_text
 
 
-def test_pdf_generation_failure_is_handled():
-    with patch("utils.report_renderer.generate_pdf_report", side_effect=RuntimeError("boom")):
+def test_pdf_generation_failure_is_handled() -> None:
+    with patch(
+        "utils.report_renderer.generate_pdf_report", side_effect=RuntimeError("boom")
+    ):
         pdf_bytes, err = generate_pdf_bytes_safe("Task 1", _sample_task1_report())
         assert pdf_bytes is None
         assert err == "Unable to generate the PDF report. Please try again."
 
 
-def test_apptest_navigation_default_and_about_page():
+def test_pdf_generation_rejects_empty_output() -> None:
+    with patch("utils.report_renderer.generate_pdf_report", return_value=b""):
+        pdf_bytes, error_message = generate_pdf_bytes_safe(
+            "Task 1",
+            _sample_task1_report(),
+        )
+
+    assert pdf_bytes is None
+    assert error_message == "Unable to generate the PDF report. Please try again."
+
+
+def test_pdf_validation_error_uses_pdf_message_not_input_message() -> None:
+    with patch(
+        "utils.report_renderer.generate_pdf_report",
+        side_effect=ValueError("invalid internal PDF layout"),
+    ):
+        pdf_bytes, error_message = generate_pdf_bytes_safe(
+            "Task 1",
+            _sample_task1_report(),
+        )
+
+    assert pdf_bytes is None
+    assert error_message == "Unable to generate the PDF report. Please try again."
+
+
+def test_pdf_download_caches_generated_bytes_and_reuses_cached_bytes() -> None:
+    report = _sample_task1_report()
+    session_state: dict[str, bytes] = {}
+    with (
+        patch("utils.report_renderer.st") as streamlit,
+        patch(
+            "utils.report_renderer.generate_pdf_bytes_safe",
+            return_value=(b"%PDF generated", None),
+        ) as generate_pdf,
+    ):
+        streamlit.session_state = session_state
+        _render_pdf_download(
+            "Task 1",
+            report,
+            "Download Task 1",
+            "task1.pdf",
+            "task1_pdf_bytes",
+        )
+        assert session_state["task1_pdf_bytes"] == b"%PDF generated"
+        streamlit.download_button.assert_called_once()
+
+        streamlit.download_button.reset_mock()
+        _render_pdf_download(
+            "Task 1",
+            report,
+            "Download Task 1",
+            "task1.pdf",
+            "task1_pdf_bytes",
+        )
+
+    generate_pdf.assert_called_once()
+    assert streamlit.download_button.call_args.kwargs["data"] == b"%PDF generated"
+
+
+def test_pdf_download_reports_generation_errors_without_download() -> None:
+    with (
+        patch("utils.report_renderer.st") as streamlit,
+        patch(
+            "utils.report_renderer.generate_pdf_bytes_safe",
+            return_value=(None, "Unable to generate the PDF report."),
+        ),
+    ):
+        streamlit.session_state = {}
+        _render_pdf_download(
+            "Task 1",
+            _sample_task1_report(),
+            "Download Task 1",
+            "task1.pdf",
+            "task1_pdf_bytes",
+        )
+
+    streamlit.error.assert_called_once_with("Unable to generate the PDF report.")
+    streamlit.download_button.assert_not_called()
+
+
+def test_pdf_report_escapes_markup_like_untrusted_text() -> None:
+    report = _sample_task1_report().model_copy(
+        update={
+            "task_summary": (
+                '<img src="C:/__smartprompt_missing__/no-file.png"/> '
+                "Untrusted report text."
+            )
+        }
+    )
+
+    pdf_bytes, error_message = generate_pdf_bytes_safe("Task 1", report)
+
+    assert error_message is None
+    assert pdf_bytes is not None
+    assert pdf_bytes.startswith(b"%PDF")
+    assert "Untrusted report text" in _extract_pdf_text(pdf_bytes)
+
+
+def test_risk_readiness_hitl_and_medical_sections_render() -> None:
+    report = _sample_task1_report()
+    assert report.criticality_assessment is not None
+    task_description = "Automate routine product catalog reporting with safeguards."
+    risk_assessment = calculate_risk_assessment(
+        task_description,
+        report.criticality_assessment,
+        report.risks,
+    )
+    readiness_assessment = calculate_readiness_assessment(
+        report.criticality_assessment,
+        risk_assessment,
+    )
+    hitl_assessment = calculate_hitl_assessment(
+        report.criticality_assessment,
+        risk_assessment,
+        readiness_assessment,
+        task_domain="e-commerce",
+        task_description=task_description,
+    )
+    medical_policy = _sample_task2_report().medical_safety_policy
+    assert medical_policy is not None
+    non_restricted_policy = medical_policy.model_copy(
+        update={
+            "restriction_applied": False,
+            "restriction_reason": "No high medical restrictions were detected.",
+        }
+    )
+
+    with patch("utils.report_renderer.st") as streamlit:
+        render_risk_and_readiness_assessments(risk_assessment, readiness_assessment)
+        render_hitl_assessment(hitl_assessment)
+        render_medical_safety_policy(medical_policy)
+        render_medical_safety_policy(non_restricted_policy)
+
+    assert streamlit.metric.call_count >= 2
+    assert streamlit.error.called
+    assert streamlit.info.called
+
+
+def test_task3_comparison_renderer_escapes_untrusted_html() -> None:
+    report = _sample_task3_report()
+    first_point = report.comparison_points[0].model_copy(
+        update={"classical_ai": '<img src=x onerror="alert(1)">'}
+    )
+    report = report.model_copy(
+        update={"comparison_points": [first_point, *report.comparison_points[1:]]}
+    )
+
+    with patch("utils.report_renderer.st") as streamlit:
+        _render_comparison_table(report)
+
+    rendered_html = streamlit.markdown.call_args.args[0]
+    assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in rendered_html
+    assert streamlit.markdown.call_args.kwargs["unsafe_allow_html"] is True
+
+
+def test_apptest_navigation_default_and_about_page() -> None:
     at = AppTest.from_file(APP_PATH, default_timeout=15)
     at.run()
 
@@ -613,14 +792,14 @@ def test_apptest_navigation_default_and_about_page():
     assert "C. Criticality Levels" in all_text
     assert "D. Workflow" in all_text
     assert "E. Safety Notice" in all_text
-    
-    
 
 
-def test_apptest_task1_validation_analysis_and_state_persistence():
+def test_apptest_task1_validation_analysis_and_state_persistence() -> None:
     sample_t1 = _sample_task1_report()
 
-    with patch("services.task1_analyzer.analyze_task1", return_value=sample_t1) as mock_t1:
+    with patch(
+        "services.task1_analyzer.analyze_task1", return_value=sample_t1
+    ) as mock_t1:
         at = AppTest.from_file(APP_PATH, default_timeout=15)
         at.run()
 
@@ -647,7 +826,7 @@ def test_apptest_task1_validation_analysis_and_state_persistence():
         assert len(t1_downloads) == 1
         assert t1_downloads[0].label == "Download Task 1 PDF Report"
 
-        # Verify Automatic Criticality Detection + all 10 sections rendered in exact order
+        # Verify automatic criticality detection and the exact 10-section order.
         subheaders = [s.value for s in at.subheader]
         expected_sections = [
             "Automatic Criticality Detection",
@@ -678,7 +857,7 @@ def test_apptest_task1_validation_analysis_and_state_persistence():
         assert "6. Human Supervision Requirements" in rendered_markdown
         assert at.metric[0].value == "88%"
 
-        # Switch to About and back to Task 1: state must persist without re-calling Gemini
+        # Switching pages must preserve state without calling Gemini again.
         at.sidebar.radio[0].set_value("About").run()
         at.sidebar.radio[0].set_value("Task 1 – E-commerce Automation").run()
         assert mock_t1.call_count == 1
@@ -688,13 +867,17 @@ def test_apptest_task1_validation_analysis_and_state_persistence():
         assert at.session_state["task3_result"] is None
 
 
-def test_apptest_task2_and_task3_and_error_handling():
+def test_apptest_task2_and_task3_and_error_handling() -> None:
     sample_t2 = _sample_task2_report()
     sample_t3 = _sample_task3_report("HIGH")
 
     with (
-        patch("services.task2_analyzer.analyze_task2", return_value=sample_t2) as mock_t2,
-        patch("services.task3_analyzer.analyze_task3", return_value=sample_t3) as mock_t3,
+        patch(
+            "services.task2_analyzer.analyze_task2", return_value=sample_t2
+        ) as mock_t2,
+        patch(
+            "services.task3_analyzer.analyze_task3", return_value=sample_t3
+        ) as mock_t3,
     ):
         at = AppTest.from_file(APP_PATH, default_timeout=15)
         at.run()
@@ -794,3 +977,21 @@ def test_apptest_task2_and_task3_and_error_handling():
             "Gemini is temporarily unavailable. Please wait and try again." in e.value
             for e in at_err.error
         )
+
+
+@pytest.mark.parametrize("level", ["LOW", "MEDIUM"])
+def test_task3_quick_fill_presets_populate_scenario_without_analysis(
+    level: str,
+) -> None:
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
+    at.run()
+    at.sidebar.radio[0].set_value("Task 3 – AI vs Quantum Computing").run()
+
+    at.button(key=f"task3_preset_{level.lower()}").click().run()
+
+    assert not at.exception
+    assert (
+        at.text_area(key="task3_scenario_input").value
+        == app_module.TASK3_PRESET_SCENARIOS[level]
+    )
+    assert at.session_state["task3_result"] is None

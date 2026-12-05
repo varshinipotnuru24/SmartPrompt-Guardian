@@ -1,3 +1,7 @@
+"""Streamlit interface for the three SmartPrompt Guardian workflows."""
+
+import logging
+
 import streamlit as st
 
 from services.task1_analyzer import analyze_task1
@@ -12,24 +16,23 @@ from utils.report_renderer import (
     validate_task_description,
 )
 
+logger: logging.Logger = setup_logger()
 
-logger = setup_logger()
-
-NAV_OPTIONS = [
+NAV_OPTIONS: list[str] = [
     "About",
     "Task 1 – E-commerce Automation",
     "Task 2 – Medical Automation",
     "Task 3 – AI vs Quantum Computing",
 ]
 
-NAV_LABELS = {
+NAV_LABELS: dict[str, str] = {
     "About": "ℹ️ About",
     "Task 1 – E-commerce Automation": "🛒 Task 1 – E-commerce Automation",
     "Task 2 – Medical Automation": "🩺 Task 2 – Medical Automation",
     "Task 3 – AI vs Quantum Computing": "⚛️ Task 3 – AI vs Quantum Computing",
 }
 
-TASK3_PRESET_SCENARIOS = {
+TASK3_PRESET_SCENARIOS: dict[str, str] = {
     "LOW": (
         "Automate internal product catalog tagging, FAQ indexing, and routine "
         "non-sensitive back-office report scheduling for an online store."
@@ -64,11 +67,16 @@ def init_session_state() -> None:
     if "task3_scenario_input" not in st.session_state:
         st.session_state["task3_scenario_input"] = ""
 
-    # Persist widget edits across page navigation before unmounted widget keys are cleaned up.
+    # Persist widget edits across navigation before unmounted widget keys
+    # are cleaned up.
     if "task1_description_input" in st.session_state:
-        st.session_state["task1_description"] = st.session_state["task1_description_input"]
+        st.session_state["task1_description"] = st.session_state[
+            "task1_description_input"
+        ]
     if "task2_description_input" in st.session_state:
-        st.session_state["task2_description"] = st.session_state["task2_description_input"]
+        st.session_state["task2_description"] = st.session_state[
+            "task2_description_input"
+        ]
     if "task3_scenario_input" in st.session_state:
         st.session_state["task3_scenario"] = st.session_state["task3_scenario_input"]
 
@@ -107,9 +115,21 @@ def render_sidebar() -> str:
 
         st.divider()
         st.markdown("**Saved Session Reports**")
-        t1_ready = "✅ Ready" if st.session_state.get("task1_result") is not None else "— Not run"
-        t2_ready = "✅ Ready" if st.session_state.get("task2_result") is not None else "— Not run"
-        t3_ready = "✅ Ready" if st.session_state.get("task3_result") is not None else "— Not run"
+        t1_ready = (
+            "✅ Ready"
+            if st.session_state.get("task1_result") is not None
+            else "— Not run"
+        )
+        t2_ready = (
+            "✅ Ready"
+            if st.session_state.get("task2_result") is not None
+            else "— Not run"
+        )
+        t3_ready = (
+            "✅ Ready"
+            if st.session_state.get("task3_result") is not None
+            else "— Not run"
+        )
         st.caption(f"Task 1 (E-commerce): {t1_ready}")
         st.caption(f"Task 2 (Medical): {t2_ready}")
         st.caption(f"Task 3 (AI vs Quantum): {t3_ready}")
@@ -140,58 +160,56 @@ def render_about_page() -> None:
     st.subheader("B. Three Main Tasks")
     col1, col2, col3 = st.columns(3)
 
-    with col1:
-        with st.container(border=True):
-            st.markdown("#### 🛒 Task 1 – Medium-Criticality E-commerce Automation")
-            st.write(
-                "Evaluates whether AI can automate e-commerce operations, including "
-                "customer support, product recommendations, order tracking, and refund workflows."
-            )
-            st.caption("Output: Feasibility, decision badge, 5-point risk/mitigation plan & PDF")
+    with col1, st.container(border=True):
+        st.markdown("#### 🛒 Task 1 – Medium-Criticality E-commerce Automation")
+        st.write(
+            "Evaluates whether AI can automate e-commerce operations, including "
+            "customer support, product recommendations, order tracking, and refund workflows."
+        )
+        st.caption(
+            "Output: Feasibility, decision badge, 5-point risk/mitigation plan & PDF"
+        )
 
-    with col2:
-        with st.container(border=True):
-            st.markdown("#### 🩺 Task 2 – High-Criticality Medical Automation")
-            st.write(
-                "Evaluates the safe use of AI in healthcare while ensuring that critical "
-                "clinical decisions remain under qualified healthcare professionals."
-            )
-            st.caption("Output: Strict separation of AI support vs human clinical decisions & PDF")
+    with col2, st.container(border=True):
+        st.markdown("#### 🩺 Task 2 – High-Criticality Medical Automation")
+        st.write(
+            "Evaluates the safe use of AI in healthcare while ensuring that critical "
+            "clinical decisions remain under qualified healthcare professionals."
+        )
+        st.caption(
+            "Output: Strict separation of AI support vs human clinical decisions & PDF"
+        )
 
-    with col3:
-        with st.container(border=True):
-            st.markdown("#### ⚛️ Task 3 – AI vs Quantum Computing")
-            st.write(
-                "Compares classical AI and quantum computing at low, medium, and high "
-                "criticality levels."
-            )
-            st.caption("Output: 5-area comparison table, suitability, limitations & PDF")
+    with col3, st.container(border=True):
+        st.markdown("#### ⚛️ Task 3 – AI vs Quantum Computing")
+        st.write(
+            "Compares classical AI and quantum computing at low, medium, and high "
+            "criticality levels."
+        )
+        st.caption("Output: 5-area comparison table, suitability, limitations & PDF")
 
     st.subheader("C. Criticality Levels")
     c_low, c_med, c_high = st.columns(3)
 
-    with c_low:
-        with st.container(border=True):
-            st.markdown("#### 🟢 LOW")
-            st.write(
-                "Routine activities that can be automated with appropriate basic safeguards."
-            )
+    with c_low, st.container(border=True):
+        st.markdown("#### 🟢 LOW")
+        st.write(
+            "Routine activities that can be automated with appropriate basic safeguards."
+        )
 
-    with c_med:
-        with st.container(border=True):
-            st.markdown("#### 🟡 MEDIUM")
-            st.write(
-                "Activities that can use supervised automation, with human review for "
-                "sensitive or consequential operations."
-            )
+    with c_med, st.container(border=True):
+        st.markdown("#### 🟡 MEDIUM")
+        st.write(
+            "Activities that can use supervised automation, with human review for "
+            "sensitive or consequential operations."
+        )
 
-    with c_high:
-        with st.container(border=True):
-            st.markdown("#### 🔴 HIGH")
-            st.write(
-                "Critical activities that require human-controlled decisions. AI may provide "
-                "decision support but must not replace qualified human decision-makers."
-            )
+    with c_high, st.container(border=True):
+        st.markdown("#### 🔴 HIGH")
+        st.write(
+            "Critical activities that require human-controlled decisions. AI may provide "
+            "decision support but must not replace qualified human decision-makers."
+        )
 
     with st.container(border=True):
         st.subheader("D. Workflow")
@@ -255,7 +273,7 @@ def render_task1_page() -> None:
                         st.session_state["task1_result"] = result
                         st.session_state["task1_pdf_bytes"] = None
                         logger.info("Task 1 analysis completed successfully")
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - sanitize UI errors.
                     st.error(get_safe_error_message(exc, "Task 1 Analysis"))
 
     if st.session_state["task1_result"] is not None:
@@ -310,7 +328,7 @@ def render_task2_page() -> None:
                         st.session_state["task2_result"] = result
                         st.session_state["task2_pdf_bytes"] = None
                         logger.info("Task 2 analysis completed successfully")
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - sanitize UI errors.
                     st.error(get_safe_error_message(exc, "Task 2 Analysis"))
 
     if st.session_state["task2_result"] is not None:
@@ -333,7 +351,9 @@ def render_task3_page() -> None:
         "For HIGH-criticality decisions, neither technology should replace qualified humans."
     )
 
-    st.caption("Optional quick-fill example scenarios (populates text only; criticality is always detected automatically):")
+    st.caption(
+        "Optional quick-fill example scenarios (populates text only; criticality is always detected automatically):"
+    )
     p1, p2, p3 = st.columns(3)
     with p1:
         if st.button("Fill Low-Criticality Example", key="task3_preset_low"):
@@ -367,7 +387,9 @@ def render_task3_page() -> None:
         except ValueError as val_err:
             st.warning(str(val_err))
         else:
-            with st.spinner("Detecting scenario criticality and comparing technologies with Gemini..."):
+            with st.spinner(
+                "Detecting scenario criticality and comparing technologies with Gemini..."
+            ):
                 try:
                     logger.info("Starting Task 3 analysis")
                     result = analyze_task3(cleaned_scenario)
@@ -380,7 +402,7 @@ def render_task3_page() -> None:
                             "Task 3 analysis completed successfully. Detected criticality: %s",
                             result.criticality_level,
                         )
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - sanitize UI errors.
                     st.error(get_safe_error_message(exc, "Task 3 Analysis"))
 
     if st.session_state["task3_result"] is not None:

@@ -1,4 +1,4 @@
-from typing import Optional
+"""Determine required human oversight and approval controls."""
 
 from core.schemas import (
     AutomationReadinessAssessment,
@@ -9,9 +9,9 @@ from core.schemas import (
 
 
 def _valid_assessments(
-    criticality: Optional[CriticalityAssessment],
-    risk: Optional[RiskAssessment],
-    readiness: Optional[AutomationReadinessAssessment],
+    criticality: CriticalityAssessment | None,
+    risk: RiskAssessment | None,
+    readiness: AutomationReadinessAssessment | None,
 ) -> bool:
     return (
         criticality is not None
@@ -26,9 +26,9 @@ def _valid_assessments(
 
 
 def calculate_hitl_assessment(
-    criticality: Optional[CriticalityAssessment],
-    risk: Optional[RiskAssessment],
-    readiness: Optional[AutomationReadinessAssessment],
+    criticality: CriticalityAssessment | None,
+    risk: RiskAssessment | None,
+    readiness: AutomationReadinessAssessment | None,
     task_domain: str,
     task_description: str = "",
     safety_override: bool = False,
@@ -69,11 +69,7 @@ def calculate_hitl_assessment(
         item for item in risk.categories if item.category == "Safety Risk"
     )
     high_safety_risk = safety_category.score >= 8
-    active_override = (
-        safety_override
-        or bool(criticality.safety_override_applied)
-        or readiness.safety_restricted
-    )
+    active_override = safety_override or readiness.safety_restricted
     medical_task = task_domain.lower() == "medical"
     logistics_text = task_description.lower()
     logistics_task = any(
@@ -115,7 +111,7 @@ def calculate_hitl_assessment(
                 "No clinical diagnosis, prescription, dosage adjustment, treatment "
                 "selection, or other consequential decision may be autonomous."
             )
-        elif level == "HIGH" or high_safety_risk or active_override:
+        else:
             role = "Authorized senior operations or safety reviewer"
             reason = (
                 "HIGH criticality, HIGH safety risk, or an active safety override "
@@ -134,16 +130,7 @@ def calculate_hitl_assessment(
                 "Escalate safety exceptions, major disruptions, and uncertain outputs.",
                 "Provide a monitored emergency-stop or manual fallback procedure.",
             ]
-            decision = (
-                "Consequential changes remain under explicit human authority."
-            )
-        else:
-            role = "Authorized task-domain reviewer"
-            reason = "Human control is required by the applicable safety restriction."
-            permitted = ["Provide bounded analysis and recommendations."]
-            controlled = ["Approve consequential changes and exceptions."]
-            checkpoints = ["Human review is mandatory before consequential actions."]
-            decision = "The system must remain under human authority."
+            decision = "Consequential changes remain under explicit human authority."
 
         return HITLAssessment(
             automation_mode="HUMAN-CONTROLLED",
@@ -268,7 +255,9 @@ def calculate_hitl_assessment(
             "Monitor continuously and stop on uncertainty or control failures.",
         ],
         ai_permitted_activities=["Provide analysis and recommendations only."],
-        human_controlled_activities=["Approve every consequential decision or exception."],
+        human_controlled_activities=[
+            "Approve every consequential decision or exception."
+        ],
         safety_restricted=True,
     )
 

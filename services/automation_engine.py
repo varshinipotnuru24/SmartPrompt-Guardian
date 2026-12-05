@@ -1,3 +1,5 @@
+"""Select automation modes from criticality and assessed risk."""
+
 from core.schemas import TaskAnalysis
 
 
@@ -44,7 +46,8 @@ def determine_automation_mode(
         "automation_mode": mode,
         "description": description,
         "human_oversight_required": (
-            analysis.human_oversight_required or criticality == "HIGH"
+            analysis.human_oversight_required
+            or criticality == "HIGH"
             or mode == "SUPERVISED_AUTOMATION"
         ),
     }

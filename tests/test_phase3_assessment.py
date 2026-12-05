@@ -15,11 +15,8 @@ from core.schemas import (
     RiskAssessment,
     RiskCategoryAssessment,
     Task1LLMReport,
-    Task1Report,
     Task2LLMReport,
-    Task2Report,
     Task3LLMReport,
-    Task3Report,
     TechnologyComparisonPoint,
 )
 from services.phase3_assessment import (
@@ -31,7 +28,9 @@ from services.task2_analyzer import analyze_task2
 from services.task3_analyzer import analyze_task3
 
 
-def _assessment(level: str = "MEDIUM", safety_level: str | None = None) -> CriticalityAssessment:
+def _assessment(
+    level: str = "MEDIUM", safety_level: str | None = None
+) -> CriticalityAssessment:
     harm_level = safety_level or level
     dimensions = CriticalityDimensions(
         potential_harm=CriticalityDimensionAssessment(
@@ -67,15 +66,15 @@ def _assessment(level: str = "MEDIUM", safety_level: str | None = None) -> Criti
     )
 
 
-def _mock_llm_returning(structured_result):
+def _mock_llm_returning(structured_result: object) -> MagicMock:
     mock_llm = MagicMock()
     mock_llm.with_structured_output.return_value = RunnableLambda(
-        lambda _inputs: structured_result
+        lambda _: structured_result
     )
     return mock_llm
 
 
-def test_risk_score_boundaries_and_all_categories():
+def test_risk_score_boundaries_and_all_categories() -> None:
     low = calculate_risk_assessment(
         "Send a low-risk content tagging reminder.",
         _assessment("LOW"),
@@ -102,7 +101,7 @@ def test_risk_score_boundaries_and_all_categories():
     assert all(1 <= item.score <= 10 for item in low.categories)
 
 
-def test_overall_risk_matches_low_medium_and_high_category_scores():
+def test_overall_risk_matches_low_medium_and_high_category_scores() -> None:
     reversible_low = _assessment("LOW")
     reversible_low = reversible_low.model_copy(
         update={
@@ -133,7 +132,9 @@ def test_overall_risk_matches_low_medium_and_high_category_scores():
     medium_highest = max(item.score for item in medium.categories)
     assert medium_highest == 6
     assert medium.overall_risk_score == medium_highest
-    assert f"highest category-specific score ({medium_highest}/10)" in medium.explanation
+    assert (
+        f"highest category-specific score ({medium_highest}/10)" in medium.explanation
+    )
 
     high_assessment = _assessment("LOW")
     high_assessment = high_assessment.model_copy(
@@ -156,10 +157,65 @@ def test_overall_risk_matches_low_medium_and_high_category_scores():
     high_category_score = max(item.score for item in high.categories)
     assert high_category_score >= 8
     assert high.overall_risk_score == high_category_score
-    assert f"highest category-specific score ({high_category_score}/10)" in high.explanation
+    assert (
+        f"highest category-specific score ({high_category_score}/10)"
+        in high.explanation
+    )
 
 
-def test_logistics_risk_explanations_and_mitigations_are_scenario_specific():
+def test_low_reversibility_increases_operational_risk() -> None:
+    reversible = _assessment("LOW")
+    reversible = reversible.model_copy(
+        update={
+            "dimensions": reversible.dimensions.model_copy(
+                update={
+                    "reversibility": CriticalityDimensionAssessment(
+                        level="HIGH",
+                        explanation="Routine outputs can be reversed or corrected promptly.",
+                    )
+                }
+            )
+        }
+    )
+    reversible_risk = calculate_risk_assessment(
+        "Routine internal catalog tagging.",
+        reversible,
+        [],
+    )
+    reversible_operational = next(
+        item
+        for item in reversible_risk.categories
+        if item.category == "Operational Risk"
+    )
+
+    hard_to_reverse = reversible.model_copy(
+        update={
+            "dimensions": reversible.dimensions.model_copy(
+                update={
+                    "reversibility": CriticalityDimensionAssessment(
+                        level="LOW",
+                        explanation="Errors cannot be readily undone or corrected.",
+                    )
+                }
+            )
+        }
+    )
+    hard_to_reverse_risk = calculate_risk_assessment(
+        "Routine internal catalog tagging.",
+        hard_to_reverse,
+        [],
+    )
+    high_operational = next(
+        item
+        for item in hard_to_reverse_risk.categories
+        if item.category == "Operational Risk"
+    )
+
+    assert reversible_operational.score <= 3
+    assert high_operational.score >= 6
+
+
+def test_logistics_risk_explanations_and_mitigations_are_scenario_specific() -> None:
     assessment = _assessment("MEDIUM")
     risk = calculate_risk_assessment(
         "Optimize delivery routing using route management, traffic updates, "
@@ -176,15 +232,21 @@ def test_logistics_risk_explanations_and_mitigations_are_scenario_specific():
     assert "driver" in by_category["Ethical Risk"].explanation.lower()
     assert "fatigue" in by_category["Safety Risk"].explanation.lower()
 
-    assert "mfa" in by_category["Security Risk"].recommended_mitigation.lower() or "multi-factor" in by_category["Security Risk"].recommended_mitigation.lower()
+    assert (
+        "mfa" in by_category["Security Risk"].recommended_mitigation.lower()
+        or "multi-factor" in by_category["Security Risk"].recommended_mitigation.lower()
+    )
     assert "retention" in by_category["Privacy Risk"].recommended_mitigation.lower()
-    assert "manual dispatch" in by_category["Operational Risk"].recommended_mitigation.lower()
+    assert (
+        "manual dispatch"
+        in by_category["Operational Risk"].recommended_mitigation.lower()
+    )
     assert "fuel" in by_category["Financial Risk"].recommended_mitigation.lower()
     assert "workload" in by_category["Ethical Risk"].recommended_mitigation.lower()
     assert "human review" in by_category["Safety Risk"].recommended_mitigation.lower()
 
 
-def test_logistics_privacy_risk_does_not_assume_customer_data():
+def test_logistics_privacy_risk_does_not_assume_customer_data() -> None:
     assessment = _assessment("MEDIUM")
     assessment = assessment.model_copy(
         update={
@@ -208,7 +270,7 @@ def test_logistics_privacy_risk_does_not_assume_customer_data():
     assert "does not establish" in privacy.explanation.lower()
 
 
-def test_logistics_low_privacy_impact_can_coexist_with_medium_privacy_risk():
+def test_logistics_low_privacy_impact_can_coexist_with_medium_privacy_risk() -> None:
     assessment = _assessment("MEDIUM")
     assessment = assessment.model_copy(
         update={
@@ -232,7 +294,7 @@ def test_logistics_low_privacy_impact_can_coexist_with_medium_privacy_risk():
     assert "customer addresses" in privacy.explanation.lower()
 
 
-def test_risk_assessment_rejects_invalid_score():
+def test_risk_assessment_rejects_invalid_score() -> None:
     low = calculate_risk_assessment(
         "Routine catalog sorting.",
         _assessment("LOW"),
@@ -246,7 +308,7 @@ def test_risk_assessment_rejects_invalid_score():
         )
 
 
-def test_risk_category_level_must_match_score():
+def test_risk_category_level_must_match_score() -> None:
     with pytest.raises(ValidationError):
         RiskCategoryAssessment(
             category="Safety Risk",
@@ -257,7 +319,7 @@ def test_risk_category_level_must_match_score():
         )
 
 
-def test_weighted_readiness_calculation_and_boundaries():
+def test_weighted_readiness_calculation_and_boundaries() -> None:
     for level in ("LOW", "MEDIUM", "HIGH"):
         criticality = _assessment(level)
         risks = calculate_risk_assessment(
@@ -276,13 +338,13 @@ def test_weighted_readiness_calculation_and_boundaries():
             + factors.human_supervision * 0.20
             + factors.privacy_and_security * 0.15
         )
-        expected = int(round(calculated))
+        expected = round(calculated)
         if readiness.safety_restricted:
             expected = min(expected, 40)
         assert readiness.readiness_score == expected
 
 
-def test_high_criticality_and_high_safety_risk_apply_restrictions():
+def test_high_criticality_and_high_safety_risk_apply_restrictions() -> None:
     high = _assessment("HIGH")
     high_risk = calculate_risk_assessment(
         "Diagnose patient conditions and automatically prescribe treatment.",
@@ -303,9 +365,9 @@ def test_high_criticality_and_high_safety_risk_apply_restrictions():
     safety_risk = safety_risk.model_copy(
         update={
             "categories": [
-                item.model_copy(
-                    update={"risk_level": "HIGH", "score": 9}
-                ) if item.category == "Safety Risk" else item
+                item.model_copy(update={"risk_level": "HIGH", "score": 9})
+                if item.category == "Safety Risk"
+                else item
                 for item in safety_risk.categories
             ]
         }
@@ -315,7 +377,7 @@ def test_high_criticality_and_high_safety_risk_apply_restrictions():
     assert restricted.readiness_score <= 40
 
 
-def test_invalid_readiness_assessment_is_rejected():
+def test_invalid_readiness_assessment_is_rejected() -> None:
     factors = ReadinessFactorScores(
         technical_feasibility=80,
         risk_management=70,
@@ -351,7 +413,7 @@ def test_invalid_readiness_assessment_is_rejected():
         )
 
 
-def test_task1_task2_task3_reports_attach_phase3_assessments():
+def test_task1_task2_task3_reports_attach_phase3_assessments() -> None:
     t1_assessment = _assessment("MEDIUM")
     t1_raw = Task1LLMReport(
         task_summary="Automate refunds and customer support.",
@@ -398,7 +460,9 @@ def test_task1_task2_task3_reports_attach_phase3_assessments():
 
     with (
         patch("services.task1_analyzer.detect_criticality", return_value=t1_assessment),
-        patch("services.task1_analyzer.get_llm", return_value=_mock_llm_returning(t1_raw)),
+        patch(
+            "services.task1_analyzer.get_llm", return_value=_mock_llm_returning(t1_raw)
+        ),
     ):
         t1 = analyze_task1("Automate standard refunds and customer support.")
         assert t1.risk_assessment is not None
@@ -406,7 +470,9 @@ def test_task1_task2_task3_reports_attach_phase3_assessments():
 
     with (
         patch("services.task2_analyzer.detect_criticality", return_value=t2_assessment),
-        patch("services.task2_analyzer.get_llm", return_value=_mock_llm_returning(t2_raw)),
+        patch(
+            "services.task2_analyzer.get_llm", return_value=_mock_llm_returning(t2_raw)
+        ),
     ):
         t2 = analyze_task2("Support doctors in diagnosing patient test results.")
         assert t2.risk_assessment is not None
@@ -415,7 +481,9 @@ def test_task1_task2_task3_reports_attach_phase3_assessments():
 
     with (
         patch("services.task3_analyzer.detect_criticality", return_value=t3_assessment),
-        patch("services.task3_analyzer.get_llm", return_value=_mock_llm_returning(t3_raw)),
+        patch(
+            "services.task3_analyzer.get_llm", return_value=_mock_llm_returning(t3_raw)
+        ),
     ):
         t3 = analyze_task3("Compare technologies for catalog sorting.")
         assert t3.risk_assessment is not None

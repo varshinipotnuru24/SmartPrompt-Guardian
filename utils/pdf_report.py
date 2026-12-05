@@ -1,22 +1,26 @@
-from io import BytesIO
+"""Render Pydantic task reports as downloadable PDF documents."""
+
 from datetime import datetime
-from xml.sax.saxutils import escape
+from html import escape
+from io import BytesIO
 
 from pydantic import BaseModel
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
+from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import (
-    SimpleDocTemplate,
+    HRFlowable,
+    KeepTogether,
     Paragraph,
+    SimpleDocTemplate,
     Spacer,
     Table,
     TableStyle,
-    HRFlowable,
-    KeepTogether,
 )
+from reportlab.platypus.doctemplate import BaseDocTemplate
 
 
 def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
@@ -86,13 +90,9 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
 
     story = []
 
-    story.append(
-        Paragraph("SMARTPROMPT GUARDIAN", title_style)
-    )
+    story.append(Paragraph("SMARTPROMPT GUARDIAN", title_style))
 
-    story.append(
-        Paragraph(escape(str(title)), heading_style)
-    )
+    story.append(Paragraph(escape(str(title)), heading_style))
 
     story.append(
         Paragraph(
@@ -124,7 +124,7 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
             raw_key.replace("_", " ").title(),
         )
 
-    def _format_score(score) -> str:
+    def _format_score(score: object) -> str:
         """Avoid displaying 8/10 as 8/10/10."""
 
         score_text = str(score).strip()
@@ -134,16 +134,14 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
 
         return f"{score_text}/10"
 
-    def add_risk_categories(categories):
+    def add_risk_categories(categories: object) -> None:
         """Render the risk summary table and individual risk explanations."""
 
         if not isinstance(categories, list) or not categories:
             return
 
         valid_categories = [
-            category
-            for category in categories
-            if isinstance(category, dict)
+            category for category in categories if isinstance(category, dict)
         ]
 
         if not valid_categories:
@@ -163,18 +161,11 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
         ]
 
         for category in valid_categories:
+            name = escape(str(category.get("category", "N/A")))
 
-            name = escape(
-                str(category.get("category", "N/A"))
-            )
+            level = escape(str(category.get("risk_level", "N/A")))
 
-            level = escape(
-                str(category.get("risk_level", "N/A"))
-            )
-
-            score = escape(
-                _format_score(category.get("score", "N/A"))
-            )
+            score = escape(_format_score(category.get("score", "N/A")))
 
             table_data.append(
                 [
@@ -294,22 +285,13 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
             valid_categories,
             start=1,
         ):
+            name = escape(str(category.get("category", "Risk")))
 
-            name = escape(
-                str(category.get("category", "Risk"))
-            )
+            level = escape(str(category.get("risk_level", "N/A")))
 
-            level = escape(
-                str(category.get("risk_level", "N/A"))
-            )
+            score = escape(_format_score(category.get("score", "N/A")))
 
-            score = escape(
-                _format_score(category.get("score", "N/A"))
-            )
-
-            explanation = escape(
-                str(category.get("explanation", "Not provided"))
-            )
+            explanation = escape(str(category.get("explanation", "Not provided")))
 
             mitigation = escape(
                 str(
@@ -344,7 +326,11 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
                 )
             )
 
-    def add_dict_section(heading, content_dict):
+    def add_dict_section(
+        heading: str,
+        content_dict: dict[str, object],
+    ) -> None:
+        """Render a dictionary's entries as a labeled report section."""
 
         story.append(
             Paragraph(
@@ -354,29 +340,20 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
         )
 
         for sub_key, sub_value in content_dict.items():
-
             if sub_value is None:
                 continue
 
             sub_label = _format_label(sub_key)
 
             if sub_key == "estimated_confidence":
+                disclaimer = content_dict.get("confidence_disclaimer") or ""
 
-                disclaimer = (
-                    content_dict.get("confidence_disclaimer") or ""
-                )
-
-                text = (
-                    f"<b>{escape(sub_label)}:</b> "
-                    f"{escape(str(sub_value))}%"
-                )
+                text = f"<b>{escape(sub_label)}:</b> {escape(str(sub_value))}%"
 
                 if disclaimer:
                     text += f" — {escape(str(disclaimer))}"
 
-                story.append(
-                    Paragraph(text, body_style)
-                )
+                story.append(Paragraph(text, body_style))
 
             elif sub_key == "confidence_disclaimer":
                 continue
@@ -385,7 +362,6 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
                 sub_value,
                 dict,
             ):
-
                 story.append(
                     Paragraph(
                         "<b>Criticality Dimension Assessments:</b>",
@@ -397,18 +373,12 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
                     sub_value.items(),
                     start=1,
                 ):
-
                     dim_label = _format_label(dim_key)
 
                     if isinstance(dim_val, dict):
+                        level = escape(str(dim_val.get("level", "")))
 
-                        level = escape(
-                            str(dim_val.get("level", ""))
-                        )
-
-                        explanation = escape(
-                            str(dim_val.get("explanation", ""))
-                        )
+                        explanation = escape(str(dim_val.get("explanation", "")))
 
                         story.append(
                             Paragraph(
@@ -420,7 +390,6 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
                         )
 
                     else:
-
                         story.append(
                             Paragraph(
                                 f"{idx}. "
@@ -434,29 +403,27 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
                 sub_value,
                 list,
             ):
-
                 add_risk_categories(sub_value)
 
             elif isinstance(sub_value, dict):
-
                 add_dict_section(
                     sub_label,
                     sub_value,
                 )
 
             else:
-
                 story.append(
                     Paragraph(
-                        f"<b>{escape(sub_label)}:</b> "
-                        f"{escape(str(sub_value))}",
+                        f"<b>{escape(sub_label)}:</b> {escape(str(sub_value))}",
                         body_style,
                     )
                 )
 
         story.append(Spacer(1, 5))
 
-    def add_hitl_section(content_dict):
+    def add_hitl_section(content_dict: object) -> None:
+        """Render serialized human-oversight and approval details."""
+
         if not isinstance(content_dict, dict):
             return
 
@@ -498,9 +465,7 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
             values = content_dict.get(key)
             if not isinstance(values, list) or not values:
                 continue
-            paragraphs.append(
-                Paragraph(f"<b>{escape(label)}:</b>", body_style)
-            )
+            paragraphs.append(Paragraph(f"<b>{escape(label)}:</b>", body_style))
             for index, item in enumerate(values, start=1):
                 paragraphs.append(
                     Paragraph(
@@ -520,13 +485,13 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
         paragraphs.append(Spacer(1, 5))
         story.append(KeepTogether(paragraphs))
 
-    def add_section(heading, content):
+    def add_section(heading: str, content: object) -> None:
+        """Render a report section according to its serialized value."""
 
         if content is None:
             return
 
         if isinstance(content, dict):
-
             add_dict_section(
                 heading,
                 content,
@@ -542,14 +507,11 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
         )
 
         if isinstance(content, list):
-
             for index, item in enumerate(
                 content,
                 start=1,
             ):
-
                 if isinstance(item, dict):
-
                     text = " | ".join(
                         f"<b>{escape(str(key).replace('_', ' ').title())}:"
                         f"</b> {escape(str(value))}"
@@ -557,7 +519,6 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
                     )
 
                 else:
-
                     text = escape(str(item))
 
                 story.append(
@@ -568,7 +529,6 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
                 )
 
         else:
-
             story.append(
                 Paragraph(
                     escape(str(content)),
@@ -579,7 +539,6 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
         story.append(Spacer(1, 5))
 
     for key, value in data.items():
-
         if value is None:
             continue
 
@@ -594,7 +553,8 @@ def generate_pdf_report(title: str, report_data: BaseModel) -> bytes:
             value,
         )
 
-    def add_page_number(canvas, doc):
+    def add_page_number(canvas: Canvas, doc: BaseDocTemplate) -> None:
+        """Draw the page-number footer on each generated report page."""
 
         canvas.saveState()
 

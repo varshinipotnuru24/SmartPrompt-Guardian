@@ -1,7 +1,9 @@
+"""Render analysis reports, safety assessments, and PDF export controls."""
+
 import html
-from typing import Any, Optional
 
 import streamlit as st
+from pydantic import BaseModel
 
 from core.schemas import (
     AutomationReadinessAssessment,
@@ -16,7 +18,6 @@ from core.schemas import (
 from security.input_validator import MAX_INPUT_LENGTH, validate_task_input
 from utils.error_handler import get_safe_error_message
 from utils.pdf_report import generate_pdf_report
-
 
 MIN_TASK_DESCRIPTION_LENGTH = 10
 
@@ -83,7 +84,9 @@ def validate_task_description(
     Raises ValueError with a safe, user-friendly message if invalid.
     """
     if not isinstance(task_description, str):
-        raise ValueError("Please enter a valid task description.")
+        raise ValueError(  # noqa: TRY004 - preserve the validation API.
+            "Please enter a valid task description."
+        )
 
     if len(task_description) > MAX_INPUT_LENGTH:
         raise ValueError(
@@ -102,8 +105,8 @@ def validate_task_description(
 
 def generate_pdf_bytes_safe(
     title: str,
-    report_data: Any,
-) -> tuple[Optional[bytes], Optional[str]]:
+    report_data: BaseModel,
+) -> tuple[bytes | None, str | None]:
     """
     Generate PDF report bytes from a Pydantic report object with safe error handling.
     Returns (pdf_bytes, error_message).
@@ -113,7 +116,7 @@ def generate_pdf_bytes_safe(
         if not pdf_bytes:
             raise RuntimeError("Generated PDF output was empty.")
         return pdf_bytes, None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - sanitize PDF errors.
         error_msg = get_safe_error_message(exc, f"PDF Generation: {title}")
         return None, error_msg
 
@@ -128,7 +131,7 @@ def _render_text_section(heading: str, content: str) -> None:
 def _render_numbered_list_section(
     heading: str,
     items: list[str],
-    caption: Optional[str] = None,
+    caption: str | None = None,
 ) -> None:
     """Render a bordered card containing a 1-based numbered list of full explanations."""
     with st.container(border=True):
@@ -157,15 +160,15 @@ def render_automation_decision_card(decision: str) -> None:
     st.markdown(
         f"""
         <div style="
-            background-color: {style['bg']};
-            border-left: 5px solid {style['border']};
+            background-color: {style["bg"]};
+            border-left: 5px solid {style["border"]};
             border-radius: 8px;
             padding: 1rem 1.25rem;
             margin: 0.25rem 0 0.75rem 0;
         ">
             <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
                 <span style="
-                    background-color: {style['badge_bg']};
+                    background-color: {style["badge_bg"]};
                     color: #FFFFFF;
                     font-weight: 700;
                     font-size: 0.85rem;
@@ -185,7 +188,7 @@ def render_automation_decision_card(decision: str) -> None:
 
 def _render_pdf_download(
     title: str,
-    report_data: Any,
+    report_data: BaseModel,
     button_label: str,
     file_name: str,
     session_pdf_key: str,
@@ -216,7 +219,7 @@ def _render_pdf_download(
 
 
 def render_criticality_assessment(
-    assessment: Optional[CriticalityAssessment],
+    assessment: CriticalityAssessment | None,
 ) -> None:
     """Render detected criticality level, estimated confidence, rationale, and 6 dimensions."""
     if assessment is None:
@@ -236,13 +239,13 @@ def render_criticality_assessment(
             st.markdown(
                 f"""
                 <div style="
-                    background-color: {crit_style['bg']};
-                    border-left: 5px solid {crit_style['border']};
+                    background-color: {crit_style["bg"]};
+                    border-left: 5px solid {crit_style["border"]};
                     border-radius: 8px;
                     padding: 0.85rem 1.15rem;
                 ">
                     <span style="
-                        background-color: {crit_style['badge_bg']};
+                        background-color: {crit_style["badge_bg"]};
                         color: #FFFFFF;
                         font-weight: 700;
                         font-size: 0.85rem;
@@ -250,9 +253,9 @@ def render_criticality_assessment(
                         border-radius: 999px;
                         margin-right: 0.65rem;
                     ">{html.escape(assessment.detected_criticality)}</span>
-                    <span style="font-weight:600;">{html.escape(crit_style['label'])}</span>
+                    <span style="font-weight:600;">{html.escape(crit_style["label"])}</span>
                     <div style="margin-top:0.35rem; font-size:0.9rem; opacity:0.9;">
-                        {html.escape(crit_style['subtitle'])}
+                        {html.escape(crit_style["subtitle"])}
                     </div>
                 </div>
                 """,
@@ -294,22 +297,24 @@ def render_criticality_assessment(
                     continue
                 dim_title, dim_val = dimension_items[item_idx]
                 badge_color = level_colors.get(dim_val.level, "#2563EB")
-                with cols[col_idx]:
-                    with st.container(border=True):
-                        st.markdown(
-                            f"<div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:0.4rem;'>"
-                            f"<strong>{html.escape(dim_title)}</strong>"
-                            f"<span style='background:{badge_color}; color:#fff; font-size:0.75rem; font-weight:700; padding:0.15rem 0.55rem; border-radius:999px;'>"
-                            f"{html.escape(dim_val.level)}</span>"
-                            f"</div>",
-                            unsafe_allow_html=True,
-                        )
-                        st.markdown(escape_markdown(dim_val.explanation))
+                with cols[col_idx], st.container(border=True):
+                    st.markdown(
+                        f"<div style='display:flex; justify-content:space-between; "
+                        "align-items:center; margin-bottom:0.4rem;'>"
+                        f"<strong>{html.escape(dim_title)}</strong>"
+                        f"<span style='background:{badge_color}; color:#fff; "
+                        "font-size:0.75rem; font-weight:700; "
+                        "padding:0.15rem 0.55rem; border-radius:999px;'>"
+                        f"{html.escape(dim_val.level)}</span>"
+                        f"</div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown(escape_markdown(dim_val.explanation))
 
 
 def render_risk_and_readiness_assessments(
-    risk_assessment: Optional[RiskAssessment],
-    readiness_assessment: Optional[AutomationReadinessAssessment],
+    risk_assessment: RiskAssessment | None,
+    readiness_assessment: AutomationReadinessAssessment | None,
 ) -> None:
     """Render overall risk, six category assessments, and weighted readiness."""
     if risk_assessment is not None:
@@ -331,38 +336,73 @@ def render_risk_and_readiness_assessments(
                         continue
                     category = risk_assessment.categories[item_idx]
                     badge_color = level_colors.get(category.risk_level, "#2563EB")
-                    with cols[col_idx]:
-                        with st.container(border=True):
-                            st.markdown(
-                                f"<div style='display:flex; justify-content:space-between; align-items:center;'>"
-                                f"<strong>{html.escape(category.category)}</strong>"
-                                f"<span style='background:{badge_color}; color:#fff; font-size:0.75rem; font-weight:700; "
-                                f"padding:0.15rem 0.55rem; border-radius:999px;'>"
-                                f"{html.escape(category.risk_level)} / {category.score}/10</span>"
-                                f"</div>",
-                                unsafe_allow_html=True,
-                            )
-                            st.markdown(f"**Explanation:** {escape_markdown(category.explanation)}")
-                            st.markdown(
-                                f"**Mitigation:** {escape_markdown(category.recommended_mitigation)}"
-                            )
+                    with cols[col_idx], st.container(border=True):
+                        st.markdown(
+                            f"<div style='display:flex; justify-content:space-between; "
+                            "align-items:center;'>"
+                            f"<strong>{html.escape(category.category)}</strong>"
+                            f"<span style='background:{badge_color}; color:#fff; "
+                            "font-size:0.75rem; font-weight:700; "
+                            "padding:0.15rem 0.55rem; border-radius:999px;'>"
+                            f"{html.escape(category.risk_level)} / "
+                            f"{category.score}/10</span>"
+                            f"</div>",
+                            unsafe_allow_html=True,
+                        )
+                        st.markdown(
+                            f"**Explanation:** {escape_markdown(category.explanation)}"
+                        )
+                        st.markdown(
+                            f"**Mitigation:** "
+                            f"{escape_markdown(category.recommended_mitigation)}"
+                        )
 
     if readiness_assessment is not None:
         with st.container(border=True):
             st.subheader("Automation Readiness Assessment")
-            st.metric("Automation Readiness Score", f"{readiness_assessment.readiness_score}/100")
+            st.metric(
+                "Automation Readiness Score",
+                f"{readiness_assessment.readiness_score}/100",
+            )
             st.markdown(escape_markdown(readiness_assessment.explanation))
             st.markdown(
                 "**Recommendation:** "
-                + html.escape(readiness_assessment.automation_suitability_recommendation)
+                + html.escape(
+                    readiness_assessment.automation_suitability_recommendation
+                )
             )
 
             factor_items = [
-                ("Technical Feasibility", readiness_assessment.factor_scores.technical_feasibility, readiness_assessment.weighted_contributions.technical_feasibility, "20%"),
-                ("Risk Management", readiness_assessment.factor_scores.risk_management, readiness_assessment.weighted_contributions.risk_management, "25%"),
-                ("Reliability", readiness_assessment.factor_scores.reliability, readiness_assessment.weighted_contributions.reliability, "20%"),
-                ("Human Supervision", readiness_assessment.factor_scores.human_supervision, readiness_assessment.weighted_contributions.human_supervision, "20%"),
-                ("Privacy and Security", readiness_assessment.factor_scores.privacy_and_security, readiness_assessment.weighted_contributions.privacy_and_security, "15%"),
+                (
+                    "Technical Feasibility",
+                    readiness_assessment.factor_scores.technical_feasibility,
+                    readiness_assessment.weighted_contributions.technical_feasibility,
+                    "20%",
+                ),
+                (
+                    "Risk Management",
+                    readiness_assessment.factor_scores.risk_management,
+                    readiness_assessment.weighted_contributions.risk_management,
+                    "25%",
+                ),
+                (
+                    "Reliability",
+                    readiness_assessment.factor_scores.reliability,
+                    readiness_assessment.weighted_contributions.reliability,
+                    "20%",
+                ),
+                (
+                    "Human Supervision",
+                    readiness_assessment.factor_scores.human_supervision,
+                    readiness_assessment.weighted_contributions.human_supervision,
+                    "20%",
+                ),
+                (
+                    "Privacy and Security",
+                    readiness_assessment.factor_scores.privacy_and_security,
+                    readiness_assessment.weighted_contributions.privacy_and_security,
+                    "15%",
+                ),
             ]
             for name, score, contribution, weight in factor_items:
                 st.markdown(
@@ -380,7 +420,7 @@ def render_risk_and_readiness_assessments(
 
 
 def render_hitl_assessment(
-    hitl: Optional[HITLAssessment],
+    hitl: HITLAssessment | None,
 ) -> None:
     """Render deterministic automation mode and human approval information."""
     if hitl is None:
@@ -415,8 +455,7 @@ def render_hitl_assessment(
             f"{escape_markdown(hitl.required_reviewer_role)}"
         )
         st.markdown(
-            f"**Decision description:** "
-            f"{escape_markdown(hitl.decision_description)}"
+            f"**Decision description:** {escape_markdown(hitl.decision_description)}"
         )
 
         st.markdown("**Human intervention checkpoints:**")
@@ -431,7 +470,7 @@ def render_hitl_assessment(
 
 
 def render_medical_safety_policy(
-    policy: Optional[MedicalSafetyPolicy],
+    policy: MedicalSafetyPolicy | None,
 ) -> None:
     """Render application-enforced medical automation boundaries."""
     if policy is None:
@@ -460,8 +499,7 @@ def render_medical_safety_policy(
             f"{'Yes' if policy.mandatory_human_approval else 'No'}"
         )
         st.markdown(
-            f"**Final recommendation:** "
-            f"{escape_markdown(policy.final_recommendation)}"
+            f"**Final recommendation:** {escape_markdown(policy.final_recommendation)}"
         )
 
 
@@ -574,10 +612,14 @@ def _render_comparison_table(report: Task3Report) -> None:
     for point in report.comparison_points:
         rows_html.append(
             "<tr>"
-            f"<td style='font-weight:600; vertical-align:top;'>{html.escape(point.comparison_area)}</td>"
-            f"<td style='vertical-align:top;'>{html.escape(point.classical_ai)}</td>"
-            f"<td style='vertical-align:top;'>{html.escape(point.quantum_computing)}</td>"
-            f"<td style='vertical-align:top;'>{html.escape(point.practical_verdict)}</td>"
+            "<td style='font-weight:600; vertical-align:top;'>"
+            f"{html.escape(point.comparison_area)}</td>"
+            "<td style='vertical-align:top;'>"
+            f"{html.escape(point.classical_ai)}</td>"
+            "<td style='vertical-align:top;'>"
+            f"{html.escape(point.quantum_computing)}</td>"
+            "<td style='vertical-align:top;'>"
+            f"{html.escape(point.practical_verdict)}</td>"
             "</tr>"
         )
 
@@ -598,7 +640,7 @@ def _render_comparison_table(report: Task3Report) -> None:
                 </tr>
             </thead>
             <tbody>
-                {''.join(rows_html)}
+                {"".join(rows_html)}
             </tbody>
         </table>
     </div>
@@ -635,14 +677,14 @@ def render_task3_report(report: Task3Report) -> None:
         st.markdown(
             f"""
             <div style="
-                background-color: {crit_style['bg']};
-                border-left: 5px solid {crit_style['border']};
+                background-color: {crit_style["bg"]};
+                border-left: 5px solid {crit_style["border"]};
                 border-radius: 8px;
                 padding: 0.85rem 1.15rem;
                 margin-top: 0.25rem;
             ">
                 <span style="
-                    background-color: {crit_style['badge_bg']};
+                    background-color: {crit_style["badge_bg"]};
                     color: #FFFFFF;
                     font-weight: 700;
                     font-size: 0.85rem;
@@ -650,9 +692,9 @@ def render_task3_report(report: Task3Report) -> None:
                     border-radius: 999px;
                     margin-right: 0.65rem;
                 ">{html.escape(report.criticality_level)}</span>
-                <span style="font-weight:600;">{html.escape(crit_style['label'])}</span>
+                <span style="font-weight:600;">{html.escape(crit_style["label"])}</span>
                 <div style="margin-top:0.35rem; font-size:0.9rem; opacity:0.9;">
-                    {html.escape(crit_style['subtitle'])}
+                    {html.escape(crit_style["subtitle"])}
                 </div>
             </div>
             """,
@@ -667,9 +709,7 @@ def render_task3_report(report: Task3Report) -> None:
 
     with st.container(border=True):
         st.subheader("2. Technology Comparison")
-        st.caption(
-            "Complete side-by-side comparison across all five evaluation areas."
-        )
+        st.caption("Complete side-by-side comparison across all five evaluation areas.")
         tab_table, tab_cards = st.tabs(
             ["Comparison Table", "Expandable Comparison Cards"]
         )

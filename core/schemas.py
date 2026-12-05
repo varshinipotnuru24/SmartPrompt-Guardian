@@ -1,5 +1,8 @@
+"""Pydantic contracts for criticality, risk, readiness, and task reports."""
+
 import math
-from typing import Literal, Optional
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -14,7 +17,9 @@ class CriticalityDimensionAssessment(BaseModel):
     def _validate_explanation_not_blank(cls, value: str) -> str:
         cleaned = value.strip()
         if len(cleaned) < 10:
-            raise ValueError("Dimension explanation must be at least 10 non-whitespace characters.")
+            raise ValueError(
+                "Dimension explanation must be at least 10 non-whitespace characters."
+            )
         return cleaned
 
 
@@ -41,13 +46,15 @@ class CriticalityAssessment(BaseModel):
     classification_explanation: str = Field(min_length=10)
     dimensions: CriticalityDimensions
     safety_override_applied: bool = False
-    safety_override_reason: Optional[str] = None
+    safety_override_reason: str | None = None
 
     @field_validator("estimated_confidence")
     @classmethod
     def _validate_finite_confidence(cls, value: float) -> float:
         if not math.isfinite(value):
-            raise ValueError("Estimated confidence must be a finite number between 0 and 100.")
+            raise ValueError(
+                "Estimated confidence must be a finite number between 0 and 100."
+            )
         return round(float(value), 1)
 
     @field_validator("classification_explanation")
@@ -55,7 +62,9 @@ class CriticalityAssessment(BaseModel):
     def _validate_classification_explanation_not_blank(cls, value: str) -> str:
         cleaned = value.strip()
         if len(cleaned) < 10:
-            raise ValueError("Classification explanation must be at least 10 non-whitespace characters.")
+            raise ValueError(
+                "Classification explanation must be at least 10 non-whitespace characters."
+            )
         return cleaned
 
 
@@ -109,9 +118,7 @@ class RiskCategoryAssessment(BaseModel):
     @model_validator(mode="after")
     def validate_level_matches_score(self) -> "RiskCategoryAssessment":
         expected_level = (
-            "LOW" if self.score <= 3 else
-            "MEDIUM" if self.score <= 6 else
-            "HIGH"
+            "LOW" if self.score <= 3 else "MEDIUM" if self.score <= 6 else "HIGH"
         )
         if self.risk_level != expected_level:
             raise ValueError("Risk level must match its numerical score.")
@@ -137,7 +144,9 @@ class RiskAssessment(BaseModel):
         }
         provided_categories = {item.category for item in self.categories}
         if provided_categories != required_categories:
-            raise ValueError("Risk assessment must contain exactly all six risk categories.")
+            raise ValueError(
+                "Risk assessment must contain exactly all six risk categories."
+            )
         return self
 
 
@@ -198,7 +207,7 @@ class AutomationReadinessAssessment(BaseModel):
         "NOT_RECOMMENDED",
     ]
     safety_restricted: bool = False
-    restriction_reason: Optional[str] = None
+    restriction_reason: str | None = None
 
     @model_validator(mode="after")
     def validate_calculation(self) -> "AutomationReadinessAssessment":
@@ -210,7 +219,7 @@ class AutomationReadinessAssessment(BaseModel):
             + factors.human_supervision * 0.20
             + factors.privacy_and_security * 0.15
         )
-        expected_score = int(round(raw_score))
+        expected_score = round(raw_score)
         if self.safety_restricted:
             expected_score = min(expected_score, 40)
         if self.readiness_score != expected_score:
@@ -225,7 +234,10 @@ class AutomationReadinessAssessment(BaseModel):
             human_supervision=round(factors.human_supervision * 0.20, 2),
             privacy_and_security=round(factors.privacy_and_security * 0.15, 2),
         )
-        if self.weighted_contributions.model_dump() != expected_contributions.model_dump():
+        if (
+            self.weighted_contributions.model_dump()
+            != expected_contributions.model_dump()
+        ):
             raise ValueError(
                 "Weighted contributions do not match the configured readiness weights."
             )
@@ -271,19 +283,17 @@ class HITLAssessment(BaseModel):
 class Task1Report(BaseModel):
     """Structured report for e-commerce automation."""
 
-    criticality_assessment: Optional[CriticalityAssessment] = None
-    risk_assessment: Optional[RiskAssessment] = None
-    readiness_assessment: Optional[AutomationReadinessAssessment] = None
-    hitl_assessment: Optional[HITLAssessment] = None
+    criticality_assessment: CriticalityAssessment | None = None
+    risk_assessment: RiskAssessment | None = None
+    readiness_assessment: AutomationReadinessAssessment | None = None
+    hitl_assessment: HITLAssessment | None = None
 
     task_summary: str
 
     automation_feasibility: str
 
     automation_decision: Literal[
-        "SUITABLE",
-        "SUITABLE_WITH_SUPERVISION",
-        "NOT_RECOMMENDED"
+        "SUITABLE", "SUITABLE_WITH_SUPERVISION", "NOT_RECOMMENDED"
     ]
 
     advantages: list[str] = Field(min_length=5, max_length=5)
@@ -292,19 +302,15 @@ class Task1Report(BaseModel):
 
     risks: list[str] = Field(min_length=5, max_length=5)
 
-    mitigation_strategies: list[str] = Field(
-        min_length=5,
-        max_length=5
-    )
+    mitigation_strategies: list[str] = Field(min_length=5, max_length=5)
 
     human_oversight: str
 
-    implementation_recommendations: list[str] = Field(
-        min_length=5,
-        max_length=5
-    )
+    implementation_recommendations: list[str] = Field(min_length=5, max_length=5)
 
     final_conclusion: str
+
+
 class Task1LLMReport(BaseModel):
     """Schema for Gemini-generated e-commerce report content."""
 
@@ -313,9 +319,7 @@ class Task1LLMReport(BaseModel):
     automation_feasibility: str
 
     automation_decision: Literal[
-        "SUITABLE",
-        "SUITABLE_WITH_SUPERVISION",
-        "NOT_RECOMMENDED"
+        "SUITABLE", "SUITABLE_WITH_SUPERVISION", "NOT_RECOMMENDED"
     ]
 
     advantages: list[str] = Field(min_length=5, max_length=5)
@@ -324,17 +328,11 @@ class Task1LLMReport(BaseModel):
 
     risks: list[str] = Field(min_length=5, max_length=5)
 
-    mitigation_strategies: list[str] = Field(
-        min_length=5,
-        max_length=5
-    )
+    mitigation_strategies: list[str] = Field(min_length=5, max_length=5)
 
     human_oversight: str
 
-    implementation_recommendations: list[str] = Field(
-        min_length=5,
-        max_length=5
-    )
+    implementation_recommendations: list[str] = Field(min_length=5, max_length=5)
 
     final_conclusion: str
 
@@ -355,11 +353,11 @@ class MedicalSafetyPolicy(BaseModel):
 class Task2Report(BaseModel):
     """Structured report for medical automation."""
 
-    criticality_assessment: Optional[CriticalityAssessment] = None
-    risk_assessment: Optional[RiskAssessment] = None
-    readiness_assessment: Optional[AutomationReadinessAssessment] = None
-    medical_safety_policy: Optional[MedicalSafetyPolicy] = None
-    hitl_assessment: Optional[HITLAssessment] = None
+    criticality_assessment: CriticalityAssessment | None = None
+    risk_assessment: RiskAssessment | None = None
+    readiness_assessment: AutomationReadinessAssessment | None = None
+    medical_safety_policy: MedicalSafetyPolicy | None = None
+    hitl_assessment: HITLAssessment | None = None
 
     task_summary: str
 
@@ -371,20 +369,11 @@ class Task2Report(BaseModel):
 
     risks: list[str] = Field(min_length=5, max_length=5)
 
-    mitigation_strategies: list[str] = Field(
-        min_length=5,
-        max_length=5
-    )
+    mitigation_strategies: list[str] = Field(min_length=5, max_length=5)
 
-    ai_assisted_activities: list[str] = Field(
-        min_length=5,
-        max_length=5
-    )
+    ai_assisted_activities: list[str] = Field(min_length=5, max_length=5)
 
-    human_controlled_decisions: list[str] = Field(
-        min_length=5,
-        max_length=5
-    )
+    human_controlled_decisions: list[str] = Field(min_length=5, max_length=5)
 
     human_oversight: str
 
@@ -421,16 +410,15 @@ class TechnologyComparisonPoint(BaseModel):
 class Task3Report(BaseModel):
     """Structured AI versus quantum computing comparison."""
 
-    criticality_assessment: Optional[CriticalityAssessment] = None
-    risk_assessment: Optional[RiskAssessment] = None
-    readiness_assessment: Optional[AutomationReadinessAssessment] = None
-    hitl_assessment: Optional[HITLAssessment] = None
+    criticality_assessment: CriticalityAssessment | None = None
+    risk_assessment: RiskAssessment | None = None
+    readiness_assessment: AutomationReadinessAssessment | None = None
+    hitl_assessment: HITLAssessment | None = None
 
     criticality_level: Literal["LOW", "MEDIUM", "HIGH"]
 
     comparison_points: list[TechnologyComparisonPoint] = Field(
-        min_length=5,
-        max_length=5
+        min_length=5, max_length=5
     )
 
     ai_suitability: str
@@ -439,10 +427,7 @@ class Task3Report(BaseModel):
 
     limitations: list[str] = Field(min_length=5, max_length=5)
 
-    safety_considerations: list[str] = Field(
-        min_length=5,
-        max_length=5
-    )
+    safety_considerations: list[str] = Field(min_length=5, max_length=5)
 
     final_recommendation: str
 

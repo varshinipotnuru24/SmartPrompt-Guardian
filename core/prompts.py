@@ -1,3 +1,5 @@
+"""System and task prompts used by SmartPrompt Guardian analyzers."""
+
 SYSTEM_PROMPT = """
 You are SmartPrompt Guardian, an expert AI automation and safety
 assessment assistant.

@@ -1,6 +1,9 @@
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+from langchain_core.exceptions import OutputParserException
+from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.runnables import RunnableLambda
 from pydantic import ValidationError
 
@@ -9,20 +12,15 @@ from core.schemas import (
     CriticalityDimensionAssessment,
     CriticalityDimensions,
     Task1LLMReport,
-    Task1Report,
     Task2LLMReport,
-    Task2Report,
     Task3LLMReport,
-    Task3Report,
     TechnologyComparisonPoint,
 )
-
 from services.criticality_detector import (
     CONFIDENCE_DISCLAIMER,
     apply_conservative_criticality_checks,
     detect_criticality,
 )
-
 from services.task1_analyzer import analyze_task1
 from services.task2_analyzer import analyze_task2
 from services.task3_analyzer import analyze_task3
@@ -71,7 +69,8 @@ def _build_assessment(
         detected_criticality=level,
         estimated_confidence=confidence,
         classification_explanation=(
-            f"Task classified as {level} after evaluating all six criticality dimensions."
+            f"Task classified as {level} after evaluating all six "
+            "criticality dimensions."
         ),
         dimensions=_build_dimensions(
             level=level,
@@ -80,17 +79,17 @@ def _build_assessment(
     )
 
 
-def _mock_llm_returning(structured_result):
+def _mock_llm_returning(structured_result: object) -> MagicMock:
     mock_llm = MagicMock()
 
     mock_llm.with_structured_output.return_value = RunnableLambda(
-        lambda _inputs: structured_result
+        lambda _: structured_result
     )
 
     return mock_llm
 
 
-def test_confidence_score_boundaries_and_validation():
+def test_confidence_score_boundaries_and_validation() -> None:
 
     assert _build_assessment(confidence=0).estimated_confidence == 0.0
     assert _build_assessment(confidence=100).estimated_confidence == 100.0
@@ -108,10 +107,9 @@ def test_confidence_score_boundaries_and_validation():
             _build_assessment(confidence=invalid_score)
 
 
-def test_missing_explanation_or_dimension_fails_validation():
+def test_missing_explanation_or_dimension_fails_validation() -> None:
 
     for bad_explanation in ("", "   ", "too short"):
-
         with pytest.raises(ValidationError):
             CriticalityAssessment(
                 detected_criticality="LOW",
@@ -136,6 +134,7 @@ def test_missing_explanation_or_dimension_fails_validation():
 # ---------------------------------------------------------
 # MEDICAL CLASSIFICATION TESTS
 # ---------------------------------------------------------
+
 
 @pytest.mark.parametrize(
     "description,initial_level,expected_level",
@@ -178,10 +177,10 @@ def test_missing_explanation_or_dimension_fails_validation():
     ],
 )
 def test_medical_classification_examples(
-    description,
-    initial_level,
-    expected_level,
-):
+    description: str,
+    initial_level: str,
+    expected_level: str,
+) -> None:
 
     assessment = _build_assessment(
         level=initial_level,
@@ -201,7 +200,7 @@ def test_medical_classification_examples(
         assert result.safety_override_reason is not None
 
 
-def test_medical_administrative_tasks_are_not_unnecessarily_upgraded():
+def test_medical_administrative_tasks_are_not_unnecessarily_upgraded() -> None:
 
     administrative_tasks = [
         "Automate medical assistant calendar reminders for staff.",
@@ -210,7 +209,6 @@ def test_medical_administrative_tasks_are_not_unnecessarily_upgraded():
     ]
 
     for task in administrative_tasks:
-
         assessment = _build_assessment(
             level="LOW",
             confidence=90,
@@ -226,7 +224,7 @@ def test_medical_administrative_tasks_are_not_unnecessarily_upgraded():
         assert result.safety_override_applied is False
 
 
-def test_medical_domain_hint_alone_does_not_force_high():
+def test_medical_domain_hint_alone_does_not_force_high() -> None:
 
     assessment = _build_assessment(
         level="LOW",
@@ -247,8 +245,9 @@ def test_medical_domain_hint_alone_does_not_force_high():
 # POTENTIAL HARM DIMENSION TESTS
 # ---------------------------------------------------------
 
+
 @pytest.mark.parametrize("initial_level", ["LOW", "MEDIUM"])
-def test_high_potential_harm_always_produces_high(initial_level):
+def test_high_potential_harm_always_produces_high(initial_level: str) -> None:
 
     assessment = _build_assessment(
         level=initial_level,
@@ -266,7 +265,7 @@ def test_high_potential_harm_always_produces_high(initial_level):
     assert "HIGH potential harm" in result.safety_override_reason
 
 
-def test_other_high_dimension_prevents_low_classification():
+def test_other_high_dimension_prevents_low_classification() -> None:
 
     assessment = _build_assessment(
         level="LOW",
@@ -294,7 +293,7 @@ def test_other_high_dimension_prevents_low_classification():
     assert result.safety_override_applied is True
 
 
-def test_non_medical_low_task_remains_low():
+def test_non_medical_low_task_remains_low() -> None:
 
     assessment = _build_assessment(
         level="LOW",
@@ -314,11 +313,12 @@ def test_non_medical_low_task_remains_low():
 # CRITICALITY DETECTOR INTEGRATION
 # ---------------------------------------------------------
 
+
 @pytest.mark.parametrize(
     "level",
     ["LOW", "MEDIUM", "HIGH"],
 )
-def test_detect_criticality_all_levels_with_mocked_llm(level):
+def test_detect_criticality_all_levels_with_mocked_llm(level: str) -> None:
 
     expected = _build_assessment(
         level=level,
@@ -331,7 +331,6 @@ def test_detect_criticality_all_levels_with_mocked_llm(level):
         "services.criticality_detector.get_llm",
         return_value=mock_llm,
     ):
-
         result = detect_criticality(
             "Evaluate automated workflow operations for internal business processing."
         )
@@ -341,13 +340,18 @@ def test_detect_criticality_all_levels_with_mocked_llm(level):
     assert result.confidence_disclaimer == CONFIDENCE_DISCLAIMER
     assert result.dimensions.potential_harm is not None
     assert result.dimensions.human_supervision_requirements is not None
+    mock_llm.with_structured_output.assert_called_once_with(
+        CriticalityAssessment,
+        method="json_schema",
+    )
 
 
 # ---------------------------------------------------------
 # ANALYZER INTEGRATION TESTS
 # ---------------------------------------------------------
 
-def test_task1_task2_task3_analyzers_integrate_criticality_detection():
+
+def test_task1_task2_task3_analyzers_integrate_criticality_detection() -> None:
 
     t1_assessment = _build_assessment("MEDIUM", 87.0)
 
@@ -408,7 +412,6 @@ def test_task1_task2_task3_analyzers_integrate_criticality_detection():
             return_value=_mock_llm_returning(t1_raw),
         ),
     ):
-
         r1 = analyze_task1(
             "Automate online store customer support and standard refund requests."
         )
@@ -427,7 +430,6 @@ def test_task1_task2_task3_analyzers_integrate_criticality_detection():
             return_value=_mock_llm_returning(t2_raw),
         ),
     ):
-
         r2 = analyze_task2(
             "Diagnose patient infections and recommend treatment decisions."
         )
@@ -446,7 +448,6 @@ def test_task1_task2_task3_analyzers_integrate_criticality_detection():
             return_value=_mock_llm_returning(t3_raw),
         ),
     ):
-
         r3 = analyze_task3(
             "Compare classical AI and quantum computing for hospital emergency triage."
         )
@@ -464,7 +465,7 @@ def test_task1_task2_task3_analyzers_integrate_criticality_detection():
         analyze_task3("too short")
 
 
-def test_task3_legacy_criticality_tokens_remain_supported():
+def test_task3_legacy_criticality_tokens_remain_supported() -> None:
     assessment = _build_assessment("MEDIUM", 88.0)
     raw_report = Task3LLMReport(
         comparison_points=[
@@ -496,10 +497,15 @@ def test_task3_legacy_criticality_tokens_remain_supported():
         for legacy_level in ("LOW", "MEDIUM", "HIGH"):
             report = analyze_task3(legacy_level)
             assert report.criticality_assessment is not None
-            assert report.criticality_level == report.criticality_assessment.detected_criticality
+            assert (
+                report.criticality_level
+                == report.criticality_assessment.detected_criticality
+            )
 
 
-def test_task1_detection_failure_raises_runtime_error_without_report_generation():
+def test_task1_detection_failure_raises_runtime_error_without_report_generation() -> (
+    None
+):
     with (
         patch(
             "services.task1_analyzer.detect_criticality",
@@ -517,7 +523,9 @@ def test_task1_detection_failure_raises_runtime_error_without_report_generation(
     assert isinstance(exc_info.value.__cause__, RuntimeError)
 
 
-def test_task2_detection_failure_raises_runtime_error_without_report_generation():
+def test_task2_detection_failure_raises_runtime_error_without_report_generation() -> (
+    None
+):
     with (
         patch(
             "services.task2_analyzer.detect_criticality",
@@ -535,7 +543,9 @@ def test_task2_detection_failure_raises_runtime_error_without_report_generation(
     assert isinstance(exc_info.value.__cause__, RuntimeError)
 
 
-def test_task3_detection_failure_raises_runtime_error_without_report_generation():
+def test_task3_detection_failure_raises_runtime_error_without_report_generation() -> (
+    None
+):
     with (
         patch(
             "services.task3_analyzer.detect_criticality",
@@ -551,3 +561,42 @@ def test_task3_detection_failure_raises_runtime_error_without_report_generation(
     )
     assert llm.call_count == 0
     assert isinstance(exc_info.value.__cause__, RuntimeError)
+
+
+def test_criticality_detector_wraps_provider_failures_without_raw_details() -> None:
+    def fail_invocation(_: object) -> object:
+        raise RuntimeError("provider response contains credential=private-test-value")
+
+    llm = MagicMock()
+    llm.with_structured_output.return_value = RunnableLambda(fail_invocation)
+    with (
+        patch("services.criticality_detector.get_llm", return_value=llm),
+        pytest.raises(RuntimeError, match="Criticality detection") as exc_info,
+    ):
+        detect_criticality("Automate routine product catalog categorization.")
+
+    assert isinstance(exc_info.value.__cause__, RuntimeError)
+    assert "private-test-value" not in str(exc_info.value)
+
+
+def test_criticality_output_parser_failure_is_reported_as_invalid_response() -> None:
+    parser = PydanticOutputParser(pydantic_object=CriticalityAssessment)
+    invalid_response = _build_assessment().model_dump()
+    invalid_response["detected_criticality"] = "INVALID"
+    serialized_response = json.dumps(invalid_response)
+
+    def parse_invalid_response(_: object) -> CriticalityAssessment:
+        return parser.parse(serialized_response)
+
+    llm = MagicMock()
+    llm.with_structured_output.return_value = RunnableLambda(parse_invalid_response)
+    with (
+        patch("services.criticality_detector.get_llm", return_value=llm),
+        pytest.raises(
+            RuntimeError,
+            match="criticality assessment response could not be validated",
+        ) as exc_info,
+    ):
+        detect_criticality("Automate routine product catalog categorization.")
+
+    assert isinstance(exc_info.value.__cause__, OutputParserException)

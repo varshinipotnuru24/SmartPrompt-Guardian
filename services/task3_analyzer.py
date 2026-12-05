@@ -1,21 +1,24 @@
+"""Compare AI and quantum computing for a validated scenario."""
+
+from langchain_core.exceptions import OutputParserException
 from langchain_core.prompts import ChatPromptTemplate
+from pydantic import ValidationError
 
 from core.llm import get_llm
 from core.prompts import SYSTEM_PROMPT, TASK3_PROMPT
 from core.schemas import CriticalityAssessment, Task3LLMReport, Task3Report
+from security.input_validator import encode_untrusted_input
 from services.criticality_detector import (
     detect_criticality,
     validate_analyzer_input,
 )
+from services.hitl_assessment import calculate_hitl_assessment
 from services.phase3_assessment import (
     calculate_readiness_assessment,
     calculate_risk_assessment,
 )
-from services.hitl_assessment import calculate_hitl_assessment
-from security.input_validator import encode_untrusted_input
 
-
-_LEGACY_SCENARIO_BY_LEVEL = {
+_LEGACY_SCENARIO_BY_LEVEL: dict[str, str] = {
     "LOW": (
         "Routine low-criticality internal content tagging, catalog sorting, and "
         "non-sensitive analytical scheduling with minimal financial or safety impact."
@@ -39,7 +42,9 @@ def analyze_task3(scenario_description: str) -> Task3Report:
     Supports both full scenario descriptions and legacy LOW/MEDIUM/HIGH tokens.
     """
     if not isinstance(scenario_description, str):
-        raise ValueError("Please enter a valid scenario description.")
+        raise ValueError(  # noqa: TRY004 - preserve the validation API contract.
+            "Please enter a valid scenario description."
+        )
 
     normalized = scenario_description.strip().upper()
     if normalized in _LEGACY_SCENARIO_BY_LEVEL:
@@ -53,24 +58,34 @@ def analyze_task3(scenario_description: str) -> Task3Report:
             domain_hint="Classical AI vs Quantum Computing scenario",
         )
         assessment = CriticalityAssessment.model_validate(detected_assessment)
-    except Exception as exc:
+    except (RuntimeError, ValidationError) as exc:
         raise RuntimeError(
             "Criticality detection could not be completed. Please try again."
         ) from exc
 
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", SYSTEM_PROMPT),
-        ("human", TASK3_PROMPT),
-    ])
-
-    llm = get_llm().with_structured_output(Task3LLMReport)
-    chain = prompt | llm
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", SYSTEM_PROMPT),
+            ("human", TASK3_PROMPT),
+        ]
+    )
 
     try:
-        raw_report = chain.invoke({
-            "scenario_description": encode_untrusted_input(cleaned_scenario),
-            "criticality_level": assessment.detected_criticality,
-        })
+        llm = get_llm().with_structured_output(
+            Task3LLMReport,
+            method="json_schema",
+        )
+        chain = prompt | llm
+        raw_report = chain.invoke(
+            {
+                "scenario_description": encode_untrusted_input(cleaned_scenario),
+                "criticality_level": assessment.detected_criticality,
+            }
+        )
+    except (OutputParserException, ValidationError) as exc:
+        raise RuntimeError(
+            "The analysis report could not be validated. Please try again."
+        ) from exc
     except Exception as exc:
         raise RuntimeError(
             "The technology comparison could not be generated. Please try again."
@@ -78,7 +93,7 @@ def analyze_task3(scenario_description: str) -> Task3Report:
 
     try:
         report = Task3LLMReport.model_validate(raw_report)
-    except Exception as exc:
+    except ValidationError as exc:
         raise RuntimeError(
             "The analysis report could not be validated. Please try again."
         ) from exc
@@ -100,26 +115,10 @@ def analyze_task3(scenario_description: str) -> Task3Report:
             task_domain="classical-ai-quantum",
             task_description=cleaned_scenario,
         )
-    except Exception as exc:
+    except (ValidationError, ValueError) as exc:
         raise RuntimeError(
             "Risk and automation readiness assessment could not be completed."
         ) from exc
-
-    recommendation_by_level = {
-        "LOW": (
-            "For this LOW-criticality scenario, automation may be suitable with "
-            "standard safeguards and monitoring."
-        ),
-        "MEDIUM": (
-            "For this MEDIUM-criticality scenario, use supervised automation "
-            "with human review for exceptions and consequential actions."
-        ),
-        "HIGH": (
-            "For this HIGH-criticality scenario, neither technology may replace "
-            "qualified human decision-makers; consequential actions require "
-            "human control and approval."
-        ),
-    }
 
     report_fields = report.model_dump()
     report_fields.update(
@@ -132,6 +131,19 @@ def analyze_task3(scenario_description: str) -> Task3Report:
         }
     )
     level = assessment.detected_criticality
+    decision_by_mode = {
+        "FULLY AUTOMATED": "SUITABLE",
+        "SUPERVISED AUTOMATION": "SUITABLE_WITH_SUPERVISION",
+        "HUMAN-CONTROLLED": "NOT_RECOMMENDED",
+    }
+    readiness_assessment = readiness_assessment.model_copy(
+        update={
+            "automation_suitability_recommendation": decision_by_mode[
+                hitl_assessment.automation_mode
+            ],
+        }
+    )
+    report_fields["readiness_assessment"] = readiness_assessment
     logistics_task = any(
         term in cleaned_scenario.lower()
         for term in (
@@ -146,16 +158,16 @@ def analyze_task3(scenario_description: str) -> Task3Report:
         )
     )
 
-    if level == "HIGH" or readiness_assessment.safety_restricted:
+    if hitl_assessment.automation_mode == "HUMAN-CONTROLLED":
         report_fields["final_recommendation"] = (
-            "For this safety-restricted scenario, neither technology may replace "
-            "qualified human decision-makers; neither classical AI nor quantum "
-            "computing should replace qualified human control. "
+            f"For this {level}-criticality scenario, the deterministic oversight "
+            "assessment requires human control; neither technology may replace "
+            "qualified human decision-makers. "
             "Use classical AI only as advisory support with mandatory human "
             "approval and operational safeguards; quantum computing is not "
             "recommended for production deployment."
         )
-    elif level == "MEDIUM":
+    elif hitl_assessment.automation_mode == "SUPERVISED AUTOMATION":
         logistics_review = ""
         if logistics_task:
             logistics_review = (
@@ -164,23 +176,26 @@ def analyze_task3(scenario_description: str) -> Task3Report:
                 "changes, and actions that depart from safety constraints."
             )
         report_fields["final_recommendation"] = (
-            "Use supervised automation with classical AI for this MEDIUM-criticality "
-            "scenario when validated and monitored." + logistics_review
+            f"Use supervised automation with classical AI for this {level}-criticality "
+            "scenario when validated and monitored."
+            + logistics_review
             + " Quantum computing may be considered only for bounded "
             "experimental comparison, not as a production recommendation "
             "based on theoretical promise."
         )
     else:
         report_fields["final_recommendation"] = (
-            f"{recommendation_by_level[level]} Classical AI and conventional "
-            "optimization are generally the practical choice; quantum computing "
-            "is for problem-specific experimentation rather than guaranteed "
-            "production improvement."
+            "Routine processing for this LOW-criticality scenario may be suitable "
+            "for automation within validated limits, with monitoring and human "
+            "intervention for exceptions. Classical AI and conventional optimization "
+            "are generally the practical choice; quantum computing is for "
+            "problem-specific experimentation rather than guaranteed production "
+            "improvement."
         )
 
     try:
         return Task3Report.model_validate(report_fields)
-    except Exception as exc:
+    except ValidationError as exc:
         raise RuntimeError(
             "The technology comparison report could not be validated. Please try again."
         ) from exc

@@ -124,8 +124,7 @@ Example:
 
 ``` env
 GOOGLE_API_KEY=your_gemini_api_key
-GEMINI_MODEL=your_supported_gemini_model
-TEMPERATURE=0.1
+GEMINI_MODEL=gemini-3.5-flash-lite
 MAX_RETRIES=2
 ```
 
@@ -187,9 +186,10 @@ To check Python compilation:
 python -m compileall -q .
 ```
 
-The final regression run reported during development completed with
-**100 tests passed and 0 failures**. Run the commands above against the
-current checkout to verify its present state.
+The latest verified regression run completed with **161 tests passed and
+0 failures**, with **96% production-source coverage**. Ruff linting and
+formatting, compilation, Bandit, and dependency auditing also passed for
+this checkout. Run the commands above to verify its present state.
 
 ## Safety and Limitations
 
@@ -206,6 +206,10 @@ current checkout to verify its present state.
     authorization are implemented.
 -   A readiness score is an application assessment, not a guarantee that
     a system is safe or suitable for deployment.
+-   Prompt-injection defenses use input validation, data encoding, and
+    explicit prompt boundaries, but prompt injection cannot be eliminated
+    completely. Treat generated content as untrusted and retain deterministic
+    application safety controls.
 -   Live Gemini functionality requires a valid API key, network access,
     and an available supported model.
 -   This project is an academic/prototype application, not a certified

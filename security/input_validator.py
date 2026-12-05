@@ -1,6 +1,7 @@
+"""Validate and safely encode untrusted task descriptions."""
+
 import json
 import re
-
 
 MAX_INPUT_LENGTH = 5000
 
@@ -24,11 +25,7 @@ def validate_task_input(task_description: str) -> str:
         )
 
     # Remove null bytes and unwanted control characters
-    task_description = re.sub(
-        r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]",
-        "",
-        task_description
-    )
+    task_description = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", task_description)
 
     if not task_description:
         raise ValueError("Task description contains no valid text.")

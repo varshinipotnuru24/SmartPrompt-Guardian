@@ -1,15 +1,18 @@
+"""Apply deterministic safety restrictions independently of model output."""
+
 import re
 
 from core.schemas import TaskAnalysis
 
-
 # Tasks involving critical clinical decisions require strict controls.
-HIGH_RISK_PATTERNS = [
+HIGH_RISK_PATTERNS: list[str] = [
     r"\bdiagnos(?:e|is|es|ing|tic)\b",
     r"\bprescri(?:be|bes|bed|bing|ption)\b",
     r"\b(?:medication|drug|insulin)\s+(?:dosage|dose)\b",
-    r"\b(?:adjust|change|modify|increase|decrease)\w*\s+"
-    r"(?:the\s+)?(?:medication|drug|insulin)\s+(?:dosage|dose)\b",
+    (
+        r"\b(?:adjust|change|modify|increase|decrease)\w*\s+"
+        r"(?:the\s+)?(?:medication|drug|insulin)\s+(?:dosage|dose)\b"
+    ),
     r"\btreatment\s+(?:decision|selection|plan)\b",
     r"\b(?:surgery|surgical)\s+(?:decision|planning|plan)\b",
     r"\bemergency\s+medical\s+(?:decision|treatment|triage)\b",
@@ -35,9 +38,7 @@ def apply_safety_guard(
         if re.search(pattern, task_description, re.IGNORECASE)
     ]
 
-    is_high_risk = (
-        analysis.criticality == "HIGH" or bool(matched_rules)
-    )
+    is_high_risk = analysis.criticality == "HIGH" or bool(matched_rules)
 
     if is_high_risk:
         return {
@@ -59,16 +60,11 @@ def apply_safety_guard(
         "safety_status": "PASSED",
         "original_criticality": analysis.criticality,
         "effective_criticality": analysis.criticality,
-        "automation_allowed": (
-            analysis.automation_feasibility != "NOT_RECOMMENDED"
-        ),
+        "automation_allowed": (analysis.automation_feasibility != "NOT_RECOMMENDED"),
         "human_oversight_required": (
-            analysis.human_oversight_required
-            or analysis.criticality == "MEDIUM"
+            analysis.human_oversight_required or analysis.criticality == "MEDIUM"
         ),
-        "human_approval_required": (
-            analysis.criticality in {"MEDIUM", "HIGH"}
-        ),
+        "human_approval_required": (analysis.criticality in {"MEDIUM", "HIGH"}),
         "matched_safety_rules": [],
         "safety_message": (
             "No predefined high-risk trigger was detected. "

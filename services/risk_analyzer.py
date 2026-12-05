@@ -1,3 +1,5 @@
+"""Assess task risks and apply legacy safety restrictions."""
+
 from core.schemas import TaskAnalysis
 
 
