@@ -1,6 +1,7 @@
 import base64
 import re
 import zlib
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -821,7 +822,9 @@ def test_apptest_task1_validation_analysis_and_state_persistence() -> None:
         assert mock_t1.call_count == 1
         assert at.session_state["task1_result"] == sample_t1
         assert at.session_state["task1_description"] == valid_prompt
+        assert isinstance(at.session_state["task1_generated_at"], datetime)
         assert at.session_state["task1_pdf_bytes"].startswith(b"%PDF")
+        assert "Task 1 (E-commerce)" in _saved_reports_text(at)
         t1_downloads = at.get("download_button")
         assert len(t1_downloads) == 1
         assert t1_downloads[0].label == "Download Task 1 PDF Report"
@@ -893,7 +896,9 @@ def test_apptest_task2_and_task3_and_error_handling() -> None:
         assert not at.exception
         assert mock_t2.call_count == 1
         assert at.session_state["task2_result"] == sample_t2
+        assert isinstance(at.session_state["task2_generated_at"], datetime)
         assert at.session_state["task2_pdf_bytes"].startswith(b"%PDF")
+        assert "Task 2 (Medical)" in _saved_reports_text(at)
         t2_downloads = at.get("download_button")
         assert len(t2_downloads) == 1
         assert t2_downloads[0].label == "Download Task 2 PDF Report"
@@ -939,7 +944,9 @@ def test_apptest_task2_and_task3_and_error_handling() -> None:
         assert mock_t3.call_count == 1
         mock_t3.assert_called_with(expected_preset)
         assert at.session_state["task3_result"] == sample_t3
+        assert isinstance(at.session_state["task3_generated_at"], datetime)
         assert at.session_state["task3_pdf_bytes"].startswith(b"%PDF")
+        assert "Task 3 (AI vs Quantum)" in _saved_reports_text(at)
         t3_downloads = at.get("download_button")
         assert len(t3_downloads) == 1
         assert t3_downloads[0].label == "Download Task 3 PDF Report"
@@ -995,3 +1002,121 @@ def test_task3_quick_fill_presets_populate_scenario_without_analysis(
         == app_module.TASK3_PRESET_SCENARIOS[level]
     )
     assert at.session_state["task3_result"] is None
+
+
+def _saved_reports_text(at: AppTest) -> str:
+    """Collect sidebar text used to verify saved-report entries and empty states."""
+    element_lists = (
+        at.sidebar.markdown,
+        at.sidebar.caption,
+        at.sidebar.info,
+        at.sidebar.warning,
+    )
+    return "\n".join(
+        element.value for elements in element_lists for element in elements
+    )
+
+
+def _saved_report_button_keys(at: AppTest) -> set[str]:
+    """Return keys for report navigation buttons currently rendered in the sidebar."""
+    return {button.key for button in at.sidebar.button}
+
+
+def test_saved_reports_empty_state_has_no_unavailable_tasks() -> None:
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
+    at.run()
+
+    text = _saved_reports_text(at)
+    assert "No reports generated yet." in text
+    assert "Run an analysis to view your saved reports here." in text
+    assert "Not run" not in text
+    assert _saved_report_button_keys(at).isdisjoint(
+        {
+            "view_saved_task1_result",
+            "view_saved_task2_result",
+            "view_saved_task3_result",
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("result_key", "label", "report"),
+    [
+        ("task1_result", "Task 1 (E-commerce)", _sample_task1_report()),
+        ("task2_result", "Task 2 (Medical)", _sample_task2_report()),
+        ("task3_result", "Task 3 (AI vs Quantum)", _sample_task3_report("MEDIUM")),
+    ],
+)
+def test_saved_reports_show_only_the_available_task(
+    result_key: str,
+    label: str,
+    report: BaseModel,
+) -> None:
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
+    at.run()
+    at.session_state[result_key] = report
+    at.run()
+
+    text = _saved_reports_text(at)
+    assert label in text
+    assert "Not run" not in text
+    expected_button_key = f"view_saved_{result_key}"
+    assert expected_button_key in _saved_report_button_keys(at)
+    assert _saved_report_button_keys(at) == {expected_button_key}
+
+
+def test_saved_reports_show_multiple_entries_once_and_include_available_times() -> None:
+    generated_at = datetime(2025, 1, 2, 15, 4).astimezone()
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
+    at.run()
+    at.session_state["task1_result"] = _sample_task1_report()
+    at.session_state["task1_generated_at"] = generated_at
+    at.session_state["task2_result"] = _sample_task2_report()
+    at.session_state["task3_result"] = _sample_task3_report("HIGH")
+    at.run()
+
+    text = _saved_reports_text(at)
+    for label in (
+        "Task 1 (E-commerce)",
+        "Task 2 (Medical)",
+        "Task 3 (AI vs Quantum)",
+    ):
+        assert text.count(label) == 1
+    expected_time = generated_at.astimezone().strftime("%b %d, %Y at %I:%M %p")
+    assert f"Generated {expected_time}" in text
+    for result_key in ("task1_result", "task2_result", "task3_result"):
+        assert at.sidebar.button(key=f"view_saved_{result_key}").label == "View report"
+
+
+def test_saved_reports_ignore_invalid_data_without_hiding_valid_reports() -> None:
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
+    at.run()
+    at.session_state["task1_result"] = {}
+    at.session_state["task2_result"] = _sample_task2_report()
+    at.session_state["task2_generated_at"] = "invalid timestamp"
+
+    at.run()
+
+    text = _saved_reports_text(at)
+    assert "Task 2 (Medical)" in text
+    assert "Generated" not in text
+    assert "Task 1 (E-commerce)" not in text
+    assert "Some saved reports could not be loaded." in text
+    assert "view_saved_task1_result" not in _saved_report_button_keys(at)
+    assert at.sidebar.button(key="view_saved_task2_result").label == "View report"
+
+
+def test_view_saved_report_opens_workflow_with_existing_pdf_download() -> None:
+    at = AppTest.from_file(APP_PATH, default_timeout=15)
+    at.run()
+    at.session_state["task3_result"] = _sample_task3_report("HIGH")
+    at.run()
+
+    at.sidebar.button(key="view_saved_task3_result").click().run()
+
+    assert not at.exception
+    assert at.sidebar.radio[0].value == "Task 3 – AI vs Quantum Computing"
+    assert at.header[0].value == "Task 3 – Classical AI vs Quantum Computing"
+    downloads = at.get("download_button")
+    assert len(downloads) == 1
+    assert downloads[0].label == "Download Task 3 PDF Report"

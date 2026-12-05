@@ -1,9 +1,12 @@
 """Streamlit interface for the three SmartPrompt Guardian workflows."""
 
 import logging
+from datetime import datetime
 
 import streamlit as st
+from pydantic import BaseModel
 
+from core.schemas import Task1Report, Task2Report, Task3Report
 from services.task1_analyzer import analyze_task1
 from services.task2_analyzer import analyze_task2
 from services.task3_analyzer import analyze_task3
@@ -32,6 +35,30 @@ NAV_LABELS: dict[str, str] = {
     "Task 3 – AI vs Quantum Computing": "⚛️ Task 3 – AI vs Quantum Computing",
 }
 
+SAVED_REPORT_CONFIG: tuple[tuple[str, str, str, str, type[BaseModel]], ...] = (
+    (
+        "task1_result",
+        "task1_generated_at",
+        "Task 1 (E-commerce)",
+        "Task 1 – E-commerce Automation",
+        Task1Report,
+    ),
+    (
+        "task2_result",
+        "task2_generated_at",
+        "Task 2 (Medical)",
+        "Task 2 – Medical Automation",
+        Task2Report,
+    ),
+    (
+        "task3_result",
+        "task3_generated_at",
+        "Task 3 (AI vs Quantum)",
+        "Task 3 – AI vs Quantum Computing",
+        Task3Report,
+    ),
+)
+
 TASK3_PRESET_SCENARIOS: dict[str, str] = {
     "LOW": (
         "Automate internal product catalog tagging, FAQ indexing, and routine "
@@ -53,12 +80,15 @@ def init_session_state() -> None:
     defaults = {
         "task1_description": "",
         "task1_result": None,
+        "task1_generated_at": None,
         "task1_pdf_bytes": None,
         "task2_description": "",
         "task2_result": None,
+        "task2_generated_at": None,
         "task2_pdf_bytes": None,
         "task3_scenario": "",
         "task3_result": None,
+        "task3_generated_at": None,
         "task3_pdf_bytes": None,
     }
     for key, default_value in defaults.items():
@@ -92,6 +122,12 @@ def render_header() -> None:
     st.divider()
 
 
+def _navigate_to_saved_report(page: str) -> None:
+    """Select the workflow page associated with a saved report."""
+    if page in NAV_OPTIONS[1:]:
+        st.session_state["navigation_page"] = page
+
+
 def render_sidebar() -> str:
     """Render the sidebar navigation and framework quick-reference."""
     with st.sidebar:
@@ -115,24 +151,46 @@ def render_sidebar() -> str:
 
         st.divider()
         st.markdown("**Saved Session Reports**")
-        t1_ready = (
-            "✅ Ready"
-            if st.session_state.get("task1_result") is not None
-            else "— Not run"
-        )
-        t2_ready = (
-            "✅ Ready"
-            if st.session_state.get("task2_result") is not None
-            else "— Not run"
-        )
-        t3_ready = (
-            "✅ Ready"
-            if st.session_state.get("task3_result") is not None
-            else "— Not run"
-        )
-        st.caption(f"Task 1 (E-commerce): {t1_ready}")
-        st.caption(f"Task 2 (Medical): {t2_ready}")
-        st.caption(f"Task 3 (AI vs Quantum): {t3_ready}")
+        available_reports: list[tuple[str, str, str, str]] = []
+        invalid_report_found = False
+
+        for result_key, timestamp_key, label, page, report_type in SAVED_REPORT_CONFIG:
+            report = st.session_state.get(result_key)
+            if report is None:
+                continue
+            if not isinstance(report, report_type):
+                logger.warning("Ignoring invalid saved report data for %s", label)
+                invalid_report_found = True
+                continue
+            available_reports.append((result_key, timestamp_key, label, page))
+
+        if not available_reports:
+            st.info(
+                "No reports generated yet.\n\n"
+                "Run an analysis to view your saved reports here."
+            )
+        else:
+            for result_key, timestamp_key, label, page in available_reports:
+                with st.container(border=True):
+                    st.markdown(f"**{label}**")
+                    generated_at = st.session_state.get(timestamp_key)
+                    if isinstance(generated_at, datetime):
+                        formatted_time = generated_at.astimezone().strftime(
+                            "%b %d, %Y at %I:%M %p"
+                        )
+                        st.caption(f"Generated {formatted_time}")
+                    st.button(
+                        "View report",
+                        key=f"view_saved_{result_key}",
+                        on_click=_navigate_to_saved_report,
+                        args=(page,),
+                        use_container_width=True,
+                    )
+
+        if invalid_report_found:
+            st.caption(
+                "Some saved reports could not be loaded. Run the analysis again."
+            )
 
     return selected_page
 
@@ -257,6 +315,7 @@ def render_task1_page() -> None:
     st.session_state["task1_description"] = task_description
     st.caption(f"Characters: {len(task_description)} / 5000")
 
+    rerun_after_success = False
     if st.button("Analyse Task", type="primary", key="task1_analyze_btn"):
         try:
             cleaned_input = validate_task_description(task_description)
@@ -271,10 +330,17 @@ def render_task1_page() -> None:
                         st.error("Unable to generate the report. Please try again.")
                     else:
                         st.session_state["task1_result"] = result
+                        st.session_state["task1_generated_at"] = (
+                            datetime.now().astimezone()
+                        )
                         st.session_state["task1_pdf_bytes"] = None
                         logger.info("Task 1 analysis completed successfully")
+                        rerun_after_success = True
                 except Exception as exc:  # noqa: BLE001 - sanitize UI errors.
                     st.error(get_safe_error_message(exc, "Task 1 Analysis"))
+
+    if rerun_after_success:
+        st.rerun()
 
     if st.session_state["task1_result"] is not None:
         st.divider()
@@ -312,6 +378,7 @@ def render_task2_page() -> None:
     st.session_state["task2_description"] = task_description
     st.caption(f"Characters: {len(task_description)} / 5000")
 
+    rerun_after_success = False
     if st.button("Analyse Medical Task", type="primary", key="task2_analyze_btn"):
         try:
             cleaned_input = validate_task_description(task_description)
@@ -326,10 +393,17 @@ def render_task2_page() -> None:
                         st.error("Unable to generate the report. Please try again.")
                     else:
                         st.session_state["task2_result"] = result
+                        st.session_state["task2_generated_at"] = (
+                            datetime.now().astimezone()
+                        )
                         st.session_state["task2_pdf_bytes"] = None
                         logger.info("Task 2 analysis completed successfully")
+                        rerun_after_success = True
                 except Exception as exc:  # noqa: BLE001 - sanitize UI errors.
                     st.error(get_safe_error_message(exc, "Task 2 Analysis"))
+
+    if rerun_after_success:
+        st.rerun()
 
     if st.session_state["task2_result"] is not None:
         st.divider()
@@ -381,6 +455,7 @@ def render_task3_page() -> None:
         "Criticality is detected automatically from the scenario description."
     )
 
+    rerun_after_success = False
     if st.button("Compare Technologies", type="primary", key="task3_compare_btn"):
         try:
             cleaned_scenario = validate_task_description(scenario_description)
@@ -397,13 +472,20 @@ def render_task3_page() -> None:
                         st.error("Unable to generate the report. Please try again.")
                     else:
                         st.session_state["task3_result"] = result
+                        st.session_state["task3_generated_at"] = (
+                            datetime.now().astimezone()
+                        )
                         st.session_state["task3_pdf_bytes"] = None
                         logger.info(
                             "Task 3 analysis completed successfully. Detected criticality: %s",
                             result.criticality_level,
                         )
+                        rerun_after_success = True
                 except Exception as exc:  # noqa: BLE001 - sanitize UI errors.
                     st.error(get_safe_error_message(exc, "Task 3 Analysis"))
+
+    if rerun_after_success:
+        st.rerun()
 
     if st.session_state["task3_result"] is not None:
         st.divider()

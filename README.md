@@ -186,7 +186,7 @@ To check Python compilation:
 python -m compileall -q .
 ```
 
-The latest verified regression run completed with **161 tests passed and
+The latest verified regression run completed with **168 tests passed and
 0 failures**, with **96% production-source coverage**. Ruff linting and
 formatting, compilation, Bandit, and dependency auditing also passed for
 this checkout. Run the commands above to verify its present state.
